@@ -12,14 +12,26 @@ De poort komt uit de omgevingsvariabele PORT (Render zet die zelf), anders 8000.
 
 import json
 import os
+import re
 import secrets
+import tempfile
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
-VERSIE = "1"
+VERSIE = "2"
+BESTANDEN_MAP = os.path.join(tempfile.gettempdir(), "nvdachat_bestanden")
+MAX_BESTAND = 25 * 1024 * 1024      # 25 MB per bestand
+MAX_TOTAAL = 300 * 1024 * 1024      # samen maximaal 300 MB op de server
+BESTAND_LEVENSDUUR = 24 * 3600      # bestanden worden na 24 uur verwijderd
+GEVAARLIJK = {
+    ".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".msp", ".vbs", ".vbe", ".js",
+    ".jse", ".ps1", ".psm1", ".lnk", ".reg", ".hta", ".jar", ".pif", ".cpl", ".wsf",
+    ".wsh", ".dll", ".sys", ".inf", ".application", ".appx", ".msix", ".url",
+}
+bestanden = {}  # id -> {"pad", "naam", "grootte", "van", "aan", "tijd"}
 POLL_WACHTTIJD = 25          # seconden dat een poll-verzoek maximaal wacht
 ONLINE_TIMEOUT = 60          # na zoveel seconden zonder poll ben je offline
 MAX_BERICHTEN = 1000         # zoveel berichten bewaart de server in het geheugen
@@ -48,7 +60,36 @@ def ruim_op():
         del gebruikers[token]
 
 
-def voeg_bericht_toe(van, aan, tekst, soort="bericht"):
+def veilige_bestandsnaam(naam):
+    naam = os.path.basename((naam or "").replace("\\", "/")).strip()
+    naam = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", naam).strip(". ")
+    return naam[:120]
+
+
+def is_gevaarlijk(naam):
+    return os.path.splitext(naam.lower())[1] in GEVAARLIJK
+
+
+def ruim_bestanden_op(ruimte_nodig=0):
+    """Verwijder verlopen bestanden, en de oudste als er te weinig ruimte is (lock vasthouden)."""
+    nu = time.time()
+    for bid in [b for b, f in bestanden.items() if nu - f["tijd"] > BESTAND_LEVENSDUUR]:
+        verwijder_bestand(bid)
+    while bestanden and sum(f["grootte"] for f in bestanden.values()) + ruimte_nodig > MAX_TOTAAL:
+        oudste = min(bestanden, key=lambda b: bestanden[b]["tijd"])
+        verwijder_bestand(oudste)
+
+
+def verwijder_bestand(bid):
+    f = bestanden.pop(bid, None)
+    if f:
+        try:
+            os.remove(f["pad"])
+        except OSError:
+            pass
+
+
+def voeg_bericht_toe(van, aan, tekst, soort="bericht", **extra):
     global volgend_id
     bericht = {
         "id": volgend_id,
@@ -58,6 +99,7 @@ def voeg_bericht_toe(van, aan, tekst, soort="bericht"):
         "tekst": tekst,
         "tijd": int(time.time()),
     }
+    bericht.update(extra)
     volgend_id += 1
     berichten.append(bericht)
     nieuw_bericht.notify_all()
@@ -135,6 +177,40 @@ class Handler(BaseHTTPRequestHandler):
                 self.stuur_json(200, {"gebruikers": online_namen()})
             return
 
+        if url.path.startswith("/bestand/"):
+            bid = url.path[len("/bestand/"):]
+            with lock:
+                g = self.gebruiker(token)
+                if not g:
+                    self.stuur_json(401, {"fout": "Niet ingelogd"})
+                    return
+                ruim_bestanden_op()
+                f = bestanden.get(bid)
+                naam = g["naam"].lower()
+                if not f or not (f["aan"] == "*" or f["aan"].lower() == naam or f["van"].lower() == naam):
+                    self.stuur_json(404, {"fout": "Dit bestand bestaat niet meer (bestanden blijven 24 uur bewaard)"})
+                    return
+                f = dict(f)
+            try:
+                bron = open(f["pad"], "rb")
+            except OSError:
+                self.stuur_json(404, {"fout": "Dit bestand bestaat niet meer"})
+                return
+            with bron:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(f["grootte"]))
+                self.send_header(
+                    "Content-Disposition", "attachment; filename*=UTF-8''" + quote(f["naam"])
+                )
+                self.end_headers()
+                while True:
+                    stuk = bron.read(64 * 1024)
+                    if not stuk:
+                        break
+                    self.wfile.write(stuk)
+            return
+
         if url.path == "/poll":
             try:
                 sinds = int((params.get("sinds") or ["0"])[0])
@@ -164,8 +240,78 @@ class Handler(BaseHTTPRequestHandler):
         self.stuur_json(404, {"fout": "Onbekend adres"})
 
     # ---- POST ----
+    def ontvang_bestand(self, url):
+        params = parse_qs(url.query)
+        token = (params.get("token") or [""])[0]
+        aan = ((params.get("aan") or ["*"])[0] or "*").strip()
+        naam = veilige_bestandsnaam((params.get("naam") or [""])[0])
+        try:
+            lengte = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            lengte = 0
+        fout = None
+        if not naam:
+            fout = (400, "Ongeldige bestandsnaam")
+        elif is_gevaarlijk(naam):
+            fout = (400, "Dit soort bestand (bijvoorbeeld .exe) mag niet verstuurd worden, voor de veiligheid")
+        elif lengte <= 0:
+            fout = (400, "Leeg bestand")
+        elif lengte > MAX_BESTAND:
+            fout = (413, "Bestand is te groot, maximaal 25 MB")
+        elif aan != "*" and not geldige_naam(aan):
+            fout = (400, "Ongeldige ontvanger")
+        if not fout:
+            with lock:
+                g = self.gebruiker(token)
+                if not g:
+                    fout = (401, "Niet ingelogd")
+                elif aan != "*" and aan.lower() not in [n.lower() for n in online_namen()]:
+                    fout = (404, aan + " is niet online")
+                else:
+                    van = g["naam"]
+                    ruim_bestanden_op(lengte)
+        if fout:
+            self.close_connection = True  # rest van de upload niet lezen
+            self.stuur_json(fout[0], {"fout": fout[1]})
+            return
+
+        os.makedirs(BESTANDEN_MAP, exist_ok=True)
+        bid = secrets.token_urlsafe(12)
+        pad = os.path.join(BESTANDEN_MAP, bid)
+        try:
+            over = lengte
+            with open(pad, "wb") as doel:
+                while over > 0:
+                    stuk = self.rfile.read(min(64 * 1024, over))
+                    if not stuk:
+                        raise IOError("upload afgebroken")
+                    doel.write(stuk)
+                    over -= len(stuk)
+        except (IOError, OSError):
+            try:
+                os.remove(pad)
+            except OSError:
+                pass
+            self.close_connection = True
+            try:
+                self.stuur_json(400, {"fout": "Upload is afgebroken"})
+            except OSError:
+                pass
+            return
+
+        with lock:
+            bestanden[bid] = {
+                "pad": pad, "naam": naam, "grootte": lengte,
+                "van": van, "aan": aan, "tijd": time.time(),
+            }
+            b = voeg_bericht_toe(van, aan, naam, soort="bestand", bestand_id=bid, grootte=lengte)
+        self.stuur_json(200, {"ok": True, "id": b["id"], "bestand_id": bid})
+
     def do_POST(self):
         url = urlparse(self.path)
+        if url.path == "/bestand":
+            self.ontvang_bestand(url)
+            return
         data = self.lees_json()
         if not isinstance(data, dict):
             self.stuur_json(400, {"fout": "Ongeldig verzoek"})
