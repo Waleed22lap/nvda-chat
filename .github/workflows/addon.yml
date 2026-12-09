@@ -1,0 +1,33 @@
+name: Add-on bouwen en uitbrengen
+
+on:
+  push:
+    branches: [main]
+    paths: ["addon/**", "i18n/**", "tools/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bouw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - id: bouw
+        run: python tools/bouw_addon.py
+      - name: Release maken (alleen als deze versie nog niet bestaat)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSIE="${{ steps.bouw.outputs.versie }}"
+          BESTAND="${{ steps.bouw.outputs.bestand }}"
+          cp "$BESTAND" nvdaChat.nvda-addon
+          if gh release view "v$VERSIE" >/dev/null 2>&1; then
+            echo "Release v$VERSIE bestaat al"
+          else
+            gh release create "v$VERSIE" "$BESTAND" nvdaChat.nvda-addon --title "NVDA Chat $VERSIE" --notes "NVDA Chat versie $VERSIE" --latest
+          fi
