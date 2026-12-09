@@ -1198,6 +1198,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.groepen = {}
 		self.online = set()
 		self.niet_storen = set()
+		self._offline_sinds = {}
+		self._online_gemeld = {}
 		self.namen = {}
 		self._typen_gemeld = {}
 		self._update_gevraagd = False
@@ -1581,11 +1583,19 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if soort == "online":
 				nieuw = nk not in self.online
 				self.online.add(nk)
-				if nieuw and c["meldOnline"] and not c["nietStoren"] and nk in self.contacten:
+				# Niet te vaak: alleen als iemand minstens 10 minuten weg was, en hoogstens één keer per uur per persoon.
+				# (Iemand die even het chatvenster dicht en weer open doet, wordt niet opnieuw gemeld.)
+				nu = time.time()
+				lang_weg = nu - self._offline_sinds.get(nk, 0) >= 600
+				niet_net_gemeld = nu - self._online_gemeld.get(nk, 0) >= 3600
+				if nieuw and lang_weg and niet_net_gemeld and c["meldOnline"] and not c["nietStoren"] and nk in self.contacten:
+					self._online_gemeld[nk] = nu
 					if c["geluid"]:
 						effect("online")
 					ui.message(_("%s is online") % naam)
 			else:
+				if nk in self.online:
+					self._offline_sinds[nk] = time.time()
 				self.online.discard(nk)
 			if self.venster:
 				self.venster.vul_chats()
