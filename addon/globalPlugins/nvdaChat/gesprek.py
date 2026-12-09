@@ -21,7 +21,7 @@ except ImportError:  # buiten NVDA (testen)
 	def _(tekst):
 		return tekst
 
-BEL_TIMEOUT = 45  # seconden: na zoveel tijd zonder opnemen stopt het bellen
+BEL_TIMEOUT = 30  # seconden: na zoveel tijd zonder opnemen stopt het bellen (bij beller én ontvanger)
 
 
 class GesprekVenster(wx.Dialog):
@@ -152,8 +152,14 @@ class GesprekVenster(wx.Dialog):
 			# Beltoon: een marimba-melodietje, elke 3 seconden
 			if self.tik % 3 == 1:
 				effect("beltoon")
-			if time.time() - self.begin_bellen > 60:
+			if time.time() - self.begin_bellen > BEL_TIMEOUT:
+				# Niet opgenomen: ook de beller laten weten dat het gesprek voorbij is
+				gid = self.gesprek_id
+				if gid:
+					threading.Thread(target=self._stil_ophangen, args=(gid, "gemist"), daemon=True).start()
 				self.eindig(_("Gemiste oproep van %s") % self.ander, soort="gemist")
+			elif self.tik % 3 == 2:
+				self._controleer_beller()
 		elif self.status == "bellen":
 			# Nog niet bij de ander aangekomen: zacht tikje
 			if self.tik % 2 == 1:
@@ -473,11 +479,36 @@ class GesprekVenster(wx.Dialog):
 			melding = _("Gesprek geweigerd") if self.status == "gaat over" else _("Opgehangen")
 		self.eindig(melding, soort="geweigerd" if self.status == "gaat over" else None)
 
-	def _stil_ophangen(self, gid):
+	def _stil_ophangen(self, gid, reden=None):
 		try:
-			self.verbinding.ophangen(gid)
+			self.verbinding.ophangen(gid, reden)
 		except Exception:
 			pass
+
+	def _controleer_beller(self):
+		"""Tijdens het overgaan: is de beller er nog? Zo niet, dan stopt het rinkelen meteen."""
+		gid = self.gesprek_id
+		if not gid or getattr(self, "_controle_bezig", False):
+			return
+		self._controle_bezig = True
+
+		def werk():
+			try:
+				stand = self.verbinding.overgaan(gid)
+			except ServerFout as e:
+				stand = "klaar" if e.status == 404 else None  # 404: gesprek bestaat niet meer
+			except Exception:
+				stand = None  # geen internet: gewoon verder laten gaan
+			finally:
+				self._controle_bezig = False
+			if stand == "klaar":
+				wx.CallAfter(self._beller_weg)
+
+		threading.Thread(target=werk, daemon=True).start()
+
+	def _beller_weg(self):
+		if not self.klaar and self.status == "gaat over":
+			self.eindig(_("Gemiste oproep van %s") % self.ander, soort="gemist")
 
 	def _stop_geluid(self):
 		mic, sp, ws, deler = self.mic, self.speaker, self.ws, self.deler

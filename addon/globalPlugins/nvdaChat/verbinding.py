@@ -217,13 +217,18 @@ class Verbinding:
 		return self._verzoek("/bellen", {"aan": aan})["gesprek_id"]
 
 	def overgaan(self, gesprek_id):
-		self._verzoek("/overgaan", {"gesprek_id": gesprek_id}, wachttijd=10)
+		"""Meldt dat het overgaat. Geeft de stand van het gesprek terug ('gaat over', 'actief' of 'klaar')."""
+		res = self._verzoek("/overgaan", {"gesprek_id": gesprek_id}, wachttijd=10)
+		return res.get("status", "gaat over") if isinstance(res, dict) else "gaat over"
 
 	def opnemen(self, gesprek_id):
 		self._verzoek("/opnemen", {"gesprek_id": gesprek_id})
 
-	def ophangen(self, gesprek_id):
-		self._verzoek("/ophangen", {"gesprek_id": gesprek_id}, wachttijd=5)
+	def ophangen(self, gesprek_id, reden=None):
+		data = {"gesprek_id": gesprek_id}
+		if reden:
+			data["reden"] = reden
+		self._verzoek("/ophangen", data, wachttijd=5)
 
 	def audio_url(self, gesprek_id):
 		return "%s/audio?token=%s&gesprek=%s" % (self.server, quote(self.token or ""), quote(gesprek_id))
