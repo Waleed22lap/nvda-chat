@@ -132,8 +132,8 @@ class Opslag:
 	def wis_chat(self, sleutel):
 		with self.lock:
 			if sleutel in self.chats:
-				self.chats[sleutel]["berichten"] = []
-				self.chats[sleutel]["ongelezen"] = 0
+				# Helemaal weg, zodat de chat ook uit de lijst verdwijnt
+				del self.chats[sleutel]
 				self._gewijzigd = True
 
 	def totaal_ongelezen(self):

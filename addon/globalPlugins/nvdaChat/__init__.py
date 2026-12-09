@@ -180,6 +180,9 @@ class ChatVenster(wx.Dialog):
 		self.zoek = helper.addLabeledControl(_("&Zoek chat of persoon"), wx.TextCtrl, style=wx.TE_PROCESS_ENTER)
 		self.zoek.Bind(wx.EVT_TEXT, lambda e: self.vul_chats(meld=True))
 		self.zoek.Bind(wx.EVT_TEXT_ENTER, lambda e: self.chatlijst.SetFocus())
+		self.alleen_favorieten = False
+		self.knop_favorieten = helper.addItem(wx.Button(self, label=_("Alleen &favorieten tonen")))
+		self.knop_favorieten.Bind(wx.EVT_BUTTON, self.bij_favorieten)
 		self.chatlijst = helper.addLabeledControl(_("&Chats"), wx.ListBox, choices=[])
 		self.chatlijst.SetMinSize((500, 160))
 		self.chatlijst.Bind(wx.EVT_LISTBOX, self.bij_chat_gekozen)
@@ -252,6 +255,8 @@ class ChatVenster(wx.Dialog):
 	def vul_chats(self, meld=False):
 		zoekwoord = self.zoek.GetValue().strip().lower()
 		items = self.plugin.chat_overzicht()
+		if self.alleen_favorieten:
+			items = [i for i in items if self.plugin.contacten.get(i["sleutel"])]
 		if zoekwoord:
 			items = [i for i in items if zoekwoord in i["naam"].lower()]
 			items.sort(key=lambda i: not i["naam"].lower().startswith(zoekwoord))
@@ -270,6 +275,20 @@ class ChatVenster(wx.Dialog):
 				ui.message(_("Gevonden: %s") % items[0]["naam"])
 			else:
 				ui.message(_("Niets gevonden. Kies Nieuwe chat of contact om iemand te zoeken."))
+
+	def bij_favorieten(self, event):
+		self.alleen_favorieten = not self.alleen_favorieten
+		self.knop_favorieten.SetLabel(_("Alle chats tonen (&F)") if self.alleen_favorieten else _("Alleen &favorieten tonen"))
+		self.vul_chats()
+		if self.alleen_favorieten:
+			n = len(self.sleutels)
+			ui.message(_("Alleen favorieten: %d") % n if n else _("Je hebt nog geen favorieten. Markeer iemand als favoriet via Chat-opties."))
+		else:
+			ui.message(_("Alle chats"))
+		if self.sleutels:
+			self.chatlijst.SetSelection(0)
+			self.kies_chat(self.sleutels[0])
+		self.chatlijst.SetFocus()
 
 	def bij_chat_gekozen(self, event):
 		sel = self.chatlijst.GetSelection()
@@ -419,7 +438,8 @@ class ChatVenster(wx.Dialog):
 			item(_("Lid verwijderen..."), lambda: p.lid_verwijderen(gid, self))
 			item(_("Groep hernoemen..."), lambda: p.groep_hernoemen(gid, self))
 			item(_("Groep verlaten..."), lambda: p.groep_verlaten(gid, self))
-		item(_("Geschiedenis van deze chat wissen..."), lambda: p.wis_chat(sleutel, self))
+		if sleutel != "*":
+			item(_("Chat verwijderen..."), lambda: p.wis_chat(sleutel, self))
 		self.PopupMenu(menu)
 		menu.Destroy()
 
@@ -1855,13 +1875,27 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._op_achtergrond(lambda v: v.groep("verlaten", groep=gid), _("Je hebt de groep verlaten"), na=na)
 
 	def wis_chat(self, sleutel, parent):
-		if gui.messageBox(_("Wil je de berichten van %s van je computer wissen? Dit kan niet ongedaan worden.") % self.weergavenaam(sleutel),
-		                  _("Geschiedenis wissen"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, parent) == wx.YES:
-			self.opslag.wis_chat(sleutel)
-			if self.venster:
-				self.venster.vul_berichten()
-				self.venster.vul_chats()
-			ui.message(_("Geschiedenis gewist"))
+		naam = self.weergavenaam(sleutel)
+		if gui.messageBox(_("Wil je de chat met %s verwijderen? De berichten worden van je computer gewist. Dit kan niet ongedaan worden.") % naam,
+		                  _("Chat verwijderen"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, parent) != wx.YES:
+			return
+		self.opslag.wis_chat(sleutel)
+		melding = _("Chat met %s verwijderd") % naam
+		if chat_soort(sleutel) == "persoon" and sleutel in self.contacten:
+			if self.contacten[sleutel]:
+				melding += ". " + _("%s blijft in je lijst omdat het een favoriet is.") % naam
+			else:
+				# Ook uit de contacten, anders blijft de naam in de lijst staan
+				self.contacten.pop(sleutel, None)
+				self._op_achtergrond(lambda v: v.contact(naam, "verwijderen"), None, na=self.zet_overzicht)
+		elif sleutel in self.geblokkeerd:
+			melding += ". " + _("%s blijft in je lijst omdat je deze persoon hebt geblokkeerd.") % naam
+		if self.venster:
+			if self.venster.huidige == sleutel:
+				self.venster.huidige = None
+			self.venster.vul_chats()
+			self.venster.vul_berichten()
+		ui.message(melding)
 
 	# ---------------------------------------------------------------- gesprekken
 	def _klaar_voor_gesprek(self):
