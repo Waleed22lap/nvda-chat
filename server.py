@@ -14,17 +14,19 @@ import json
 import os
 import re
 import secrets
-import tempfile
+import shutil
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSIE = "2"
-BESTANDEN_MAP = os.path.join(tempfile.gettempdir(), "nvdachat_bestanden")
-MAX_BESTAND = 25 * 1024 * 1024      # 25 MB per bestand
-MAX_TOTAAL = 300 * 1024 * 1024      # samen maximaal 300 MB op de server
+VERSIE = "3"
+# Niet in /tmp: dat staat soms in het werkgeheugen, en dat is te klein voor grote bestanden.
+BESTANDEN_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bestanden_opslag")
+MAX_BESTAND = 1024 * 1024 * 1024     # 1 GB per bestand
+MAX_TOTAAL = 3 * 1024 * 1024 * 1024  # samen maximaal 3 GB op de server
+VRIJ_HOUDEN = 200 * 1024 * 1024      # altijd 200 MB schijfruimte vrij laten
 BESTAND_LEVENSDUUR = 24 * 3600      # bestanden worden na 24 uur verwijderd
 GEVAARLIJK = {
     ".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".msp", ".vbs", ".vbe", ".js",
@@ -78,6 +80,14 @@ def ruim_bestanden_op(ruimte_nodig=0):
     while bestanden and sum(f["grootte"] for f in bestanden.values()) + ruimte_nodig > MAX_TOTAAL:
         oudste = min(bestanden, key=lambda b: bestanden[b]["tijd"])
         verwijder_bestand(oudste)
+    # Ook kijken of er echt genoeg ruimte op de schijf is.
+    if ruimte_nodig:
+        os.makedirs(BESTANDEN_MAP, exist_ok=True)
+        while bestanden and shutil.disk_usage(BESTANDEN_MAP).free < ruimte_nodig + VRIJ_HOUDEN:
+            oudste = min(bestanden, key=lambda b: bestanden[b]["tijd"])
+            verwijder_bestand(oudste)
+        return shutil.disk_usage(BESTANDEN_MAP).free >= ruimte_nodig + VRIJ_HOUDEN
+    return True
 
 
 def verwijder_bestand(bid):
@@ -205,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self.end_headers()
                 while True:
-                    stuk = bron.read(64 * 1024)
+                    stuk = bron.read(256 * 1024)
                     if not stuk:
                         break
                     self.wfile.write(stuk)
@@ -257,7 +267,7 @@ class Handler(BaseHTTPRequestHandler):
         elif lengte <= 0:
             fout = (400, "Leeg bestand")
         elif lengte > MAX_BESTAND:
-            fout = (413, "Bestand is te groot, maximaal 25 MB")
+            fout = (413, "Bestand is te groot, maximaal 1 GB")
         elif aan != "*" and not geldige_naam(aan):
             fout = (400, "Ongeldige ontvanger")
         if not fout:
@@ -269,7 +279,8 @@ class Handler(BaseHTTPRequestHandler):
                     fout = (404, aan + " is niet online")
                 else:
                     van = g["naam"]
-                    ruim_bestanden_op(lengte)
+                    if not ruim_bestanden_op(lengte):
+                        fout = (507, "De server heeft nu niet genoeg ruimte voor dit bestand. Probeer een kleiner bestand.")
         if fout:
             self.close_connection = True  # rest van de upload niet lezen
             self.stuur_json(fout[0], {"fout": fout[1]})
@@ -282,19 +293,22 @@ class Handler(BaseHTTPRequestHandler):
             over = lengte
             with open(pad, "wb") as doel:
                 while over > 0:
-                    stuk = self.rfile.read(min(64 * 1024, over))
+                    stuk = self.rfile.read(min(256 * 1024, over))
                     if not stuk:
                         raise IOError("upload afgebroken")
                     doel.write(stuk)
                     over -= len(stuk)
-        except (IOError, OSError):
+        except (IOError, OSError) as e:
             try:
                 os.remove(pad)
             except OSError:
                 pass
             self.close_connection = True
+            melding = "Upload is afgebroken"
+            if getattr(e, "errno", None) == 28:
+                melding = "De server heeft niet genoeg ruimte voor dit bestand"
             try:
-                self.stuur_json(400, {"fout": "Upload is afgebroken"})
+                self.stuur_json(400, {"fout": melding})
             except OSError:
                 pass
             return
