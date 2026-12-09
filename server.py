@@ -24,7 +24,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSIE = "5"
+VERSIE = "6"
 # Niet in /tmp: dat staat soms in het werkgeheugen, en dat is te klein voor grote bestanden.
 BESTANDEN_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bestanden_opslag")
 MAX_BESTAND = 1024 * 1024 * 1024     # 1 GB per bestand
@@ -391,10 +391,11 @@ class Handler(BaseHTTPRequestHandler):
                 if opcode == 9:
                     conn.stuur(10, data)
                     continue
-                if opcode in (0, 2):
+                if opcode in (0, 1, 2):
+                    # 2 = geluid, 1 = klein tekstsignaal (bijvoorbeeld "gedempt")
                     peer = gs["verbindingen"].get(ander)
                     if peer:
-                        peer.stuur(2, data)
+                        peer.stuur(1 if opcode == 1 else 2, data)
         except (OSError, struct.error):
             pass
         finally:
@@ -516,7 +517,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.stuur_json(200, {"token": token, "naam": naam, "laatste_id": laatste})
             return
 
-        if url.path in ("/bellen", "/opnemen", "/ophangen"):
+        if url.path in ("/bellen", "/opnemen", "/ophangen", "/overgaan"):
             with lock:
                 g = self.gebruiker(data.get("token"))
                 if not g:
@@ -551,6 +552,15 @@ class Handler(BaseHTTPRequestHandler):
                 gs = gesprekken.get(gid)
                 if not gs or naam.lower() not in (gs["beller"].lower(), gs["gebelde"].lower()):
                     self.stuur_json(404, {"fout": "Dit gesprek bestaat niet meer"})
+                    return
+                if url.path == "/overgaan":
+                    # De telefoon van de gebelde gaat echt over: laat de beller dat weten.
+                    if gs["status"] == "gaat over" and naam.lower() == gs["gebelde"].lower():
+                        voeg_bericht_toe(
+                            "server", gs["beller"], "gaat over", soort="gesprek",
+                            gesprek_id=gid, gebeurtenis="gaat_over",
+                        )
+                    self.stuur_json(200, {"ok": True})
                     return
                 if url.path == "/opnemen":
                     if gs["status"] != "gaat over" or naam.lower() != gs["gebelde"].lower():
