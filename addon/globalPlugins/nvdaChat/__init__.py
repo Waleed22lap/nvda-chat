@@ -45,6 +45,7 @@ config.conf.spec["nvdaChat"] = {
 	"belkwaliteit": "option('hoog', 'zuinig', default='hoog')",
 	"beltoon": "string(default='marimba')",
 	"gesprekstonen": "string(default='zacht')",
+	"taal": "option('auto', 'nl', 'en', 'ar', default='auto')",
 	"spraakVerbeteren": "boolean(default=True)",
 	"updates": "boolean(default=True)",
 	"communityBuiten": "boolean(default=False)",
@@ -1021,7 +1022,7 @@ class ChatInstellingen(SettingsPanel):
 			"geluid": vinkje(_("&Geluid bij nieuw bericht"), "geluid"),
 			"voorlezen": vinkje(_("Nieuwe berichten &meteen voorlezen"), "voorlezen"),
 			"meldOnline": vinkje(_("Melden als een &contact online komt"), "meldOnline"),
-			"meldTypen": vinkje(_("Melden als iemand aan het &typen is"), "meldTypen"),
+			"meldTypen": vinkje(_("Melden als iemand aan het t&ypen is"), "meldTypen"),
 			"spraakAutomatisch": vinkje(_("Spraakberichten &automatisch afspelen als ze binnenkomen"), "spraakAutomatisch"),
 			"echoOnderdrukking": vinkje(_("&Echo-onderdrukking bij bellen (nodig met luidsprekers)"), "echoOnderdrukking"),
 			"spraakVerbeteren": vinkje(_("Spraakberichten &verbeteren: ruis weg, duidelijker en luider"), "spraakVerbeteren"),
@@ -1034,6 +1035,13 @@ class ChatInstellingen(SettingsPanel):
 			choices=[_("Hoog, studio (gebruikt meer internet)"), _("Zuinig (voor langzaam internet)")],
 		)
 		self.kwaliteit.SetSelection(0 if c["belkwaliteit"] == "hoog" else 1)
+		from .vertaling import TALEN
+		self.talen = list(TALEN)
+		self.taal = helper.addLabeledControl(
+			_("&Taal van NVDA Chat"), wx.Choice,
+			choices=[_("Automatisch (zoals NVDA)"), "Nederlands", "English", "العربية"],
+		)
+		self.taal.SetSelection(self.talen.index(c["taal"]) if c["taal"] in self.talen else 0)
 		from .geluid import effect
 		self._effect = effect
 		BELTONEN = [
@@ -1099,6 +1107,13 @@ class ChatInstellingen(SettingsPanel):
 		for sleutel, v in self.vinkjes.items():
 			c[sleutel] = v.GetValue()
 		c["belkwaliteit"] = "hoog" if self.kwaliteit.GetSelection() == 0 else "zuinig"
+		nieuwe_taal = self.talen[max(0, self.taal.GetSelection())]
+		if nieuwe_taal != c["taal"]:
+			c["taal"] = nieuwe_taal
+			from .vertaling import herlaad
+			herlaad()
+			wx.CallLater(500, ui.message, _("Taal van NVDA Chat gewijzigd. Vensters die je nu opent, zijn in de nieuwe taal. "
+			                                "Herstart NVDA om het overal te zien."))
 		c["beltoon"] = self.beltonen[max(0, self.beltoon.GetSelection())]
 		c["gesprekstonen"] = self.tonensets[max(0, self.gesprekstonen.GetSelection())]
 		if oude_server != c["server"] and GlobalPlugin.huidige:
