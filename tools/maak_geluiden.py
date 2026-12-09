@@ -129,4 +129,59 @@ schrijf("gedempt", hout(400, 0.1), 0.3)
 schrijf("microfoon_aan", hout(800, 0.1), 0.3)
 # Fout / lukt niet: lage zachte dubbele klop
 b = leeg(0.1); mix(b, hout(300, 0.15), 0); mix(b, hout(250, 0.18), 0.13); schrijf("fout", b, 0.35)
+
+# ---------------- keuzes voor beltonen en gesprekstonen (instellingen) ----------------
+def harp(f, dur=1.0, vol=1.0):
+    return noot(f, dur, [(1, 1.0, 0.5), (2, 0.5, 0.3), (3, 0.3, 0.2), (4, 0.15, 0.12)], 0.002, vol)
+
+
+def kalimba(f, dur=0.8, vol=1.0):
+    return noot(f, dur, [(1, 1.0, 0.35), (5.9, 0.2, 0.03)], 0.002, vol)
+
+
+def epiano(f, dur=1.2, vol=1.0):
+    return noot(f, dur, [(1, 1.0, 0.6), (2, 0.25, 0.3), (14, 0.08, 0.02)], 0.003, vol)
+
+
+def melodie(instrument, noten, dur):
+    b = leeg(0.1)
+    for f, t in noten:
+        mix(b, instrument(f, dur), t)
+    return b
+
+
+# Beltonen (ongeveer 2 seconden, elke 3 seconden herhaald)
+schrijf("beltoon_marimba", melodie(marimba, ((659, 0), (784, 0.16), (988, 0.32), (784, 0.48), (1175, 0.64), (988, 0.9)), 0.7), 0.45)
+schrijf("beltoon_klokjes", melodie(klokje, ((784, 0), (988, 0.2), (1175, 0.4), (1568, 0.6), (1175, 1.0), (1568, 1.2)), 0.9), 0.4)
+schrijf("beltoon_harp", melodie(harp, ((523, 0), (659, 0.12), (784, 0.24), (1046, 0.36), (1318, 0.48), (1046, 0.9), (784, 1.02)), 1.0), 0.42)
+schrijf("beltoon_kalimba", melodie(kalimba, ((587, 0), (740, 0.18), (880, 0.36), (740, 0.54), (988, 0.72), (880, 1.08)), 0.8), 0.45)
+schrijf("beltoon_piano", melodie(epiano, ((523, 0), (659, 0), (784, 0), (587, 0.6), (740, 0.6), (880, 0.6), (659, 1.2), (784, 1.2), (988, 1.2)), 1.0), 0.4)
+schrijf("beltoon_zacht", melodie(glas, ((660, 0), (880, 0.3), (660, 0.9), (880, 1.2)), 0.6), 0.3)
+
+# Gesprekstonen: gaat over (bij de ander), verbonden, opgehangen
+# Zacht (standaard)
+b = leeg(0.1)
+for t in (0, 0.45):
+    mix(b, noot(440, 0.38, [(1, 1.0, 0.6), (1.5, 0.3, 0.4)], 0.03), t)
+schrijf("gaat_over_zacht", b, 0.2)
+b = leeg(0.1); mix(b, klokje(784, 0.5), 0); mix(b, klokje(1175, 0.7), 0.12); schrijf("verbonden_zacht", b, 0.3)
+b = leeg(0.1); mix(b, glas(784, 0.4), 0); mix(b, glas(523, 0.55), 0.14); schrijf("opgehangen_zacht", b, 0.28)
+# Klokjes
+schrijf("gaat_over_klokjes", melodie(klokje, ((660, 0), (660, 0.4)), 0.6), 0.2)
+schrijf("verbonden_klokjes", melodie(klokje, ((880, 0), (1320, 0.1), (1760, 0.2)), 0.6), 0.28)
+schrijf("opgehangen_klokjes", melodie(klokje, ((1320, 0), (990, 0.12), (660, 0.24)), 0.7), 0.26)
+# Marimba
+schrijf("gaat_over_marimba", melodie(marimba, ((392, 0), (494, 0.15)), 0.5), 0.25)
+schrijf("verbonden_marimba", melodie(marimba, ((523, 0), (659, 0.09), (784, 0.18), (1046, 0.27)), 0.5), 0.35)
+schrijf("opgehangen_marimba", melodie(marimba, ((784, 0), (659, 0.12), (523, 0.24)), 0.6), 0.33)
+# Klassiek (zoals een gewone telefoon, maar zacht)
+b = leeg(0.1)
+mix(b, noot(425, 1.0, [(1, 1.0, 5.0)], 0.03), 0)
+schrijf("gaat_over_klassiek", b, 0.16)
+b = leeg(0.1); mix(b, noot(880, 0.12, [(1, 1.0, 1.0)], 0.005), 0); mix(b, noot(1320, 0.12, [(1, 1.0, 1.0)], 0.005), 0.14)
+schrijf("verbonden_klassiek", b, 0.2)
+b = leeg(0.1)
+for i, f in enumerate((660, 550, 440)):
+    mix(b, noot(f, 0.15, [(1, 1.0, 1.0)], 0.005), i * 0.2)
+schrijf("opgehangen_klassiek", b, 0.2)
 print("klaar")
