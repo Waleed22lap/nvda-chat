@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "9"
+VERSIE = "10"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -459,9 +459,13 @@ def beeindig_gesprek(gid, door=None, gebeurtenis="beeindigd"):
         v.sluit()
 
 
+niet_storen = set()  # mensen die "niet storen" aan hebben (naam_klein)
+BEL_DUUR = 30  # seconden: zo lang gaat een oproep over (bij beller en ontvanger)
+
+
 def ruim_gesprekken_op():
     for gid, g in list(gesprekken.items()):
-        if g["status"] == "gaat over" and nu() - g["tijd"] > 90:
+        if g["status"] == "gaat over" and nu() - g["tijd"] > BEL_DUUR + 5:
             beeindig_gesprek(gid, gebeurtenis="gemist")
         if g["status"] == "klaar" and nu() - g["tijd"] > 60:
             del gesprekken[gid]
@@ -620,6 +624,7 @@ class Handler(BaseHTTPRequestHandler):
             "geblokkeerd": sorted(namen.get(g, g) for g in blokkades.get(nk, ())),
             "groepen": [groep_info(g) for g in sorted(mijn_groepen.get(nk, ())) if g in groepen],
             "online": sorted(namen[n] for n in online if is_online(n) and n in namen and n != nk),
+            "niet_storen": sorted(namen[n] for n in niet_storen if n in namen and n != nk and is_bereikbaar(n)),
             "laatste_id": hoogste_id(),
             "laatste_ev": ev_teller,
             "mijn_cursor": cursors.get(nk, 0),
@@ -645,6 +650,8 @@ class Handler(BaseHTTPRequestHandler):
             nk = self.ik(params.get("token"))
             if "zichtbaar" in params:
                 zet_zichtbaar(nk, params.get("zichtbaar") == "1")
+            if "ns" in params:
+                (niet_storen.add if params.get("ns") == "1" else niet_storen.discard)(nk)
             while True:
                 if sessies.get(token_hash(params.get("token"))) != nk:
                     raise Fout(401, "Niet ingelogd")
@@ -785,6 +792,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.stuur_json(200, self.overzicht(nk))
                 if pad == "/aanwezig":
                     zet_zichtbaar(nk, bool(data.get("zichtbaar")))
+                    if "niet_storen" in data:
+                        (niet_storen.add if data.get("niet_storen") else niet_storen.discard)(nk)
                     return self.stuur_json(200, {"ok": True})
                 if pad == "/versturen":
                     return self.versturen(nk, data)
@@ -978,7 +987,8 @@ class Handler(BaseHTTPRequestHandler):
         laatst_verstuurd[nk] = nu()
         id_ = bewaar_bericht(nk, aan, "bericht", tekst.strip())
         groep = aan == "*" or aan.startswith("groep:")
-        self.stuur_json(200, {"ok": True, "id": id_, "online": groep or is_online(aan), "bereikbaar": groep or is_bereikbaar(aan)})
+        self.stuur_json(200, {"ok": True, "id": id_, "online": groep or is_online(aan), "bereikbaar": groep or is_bereikbaar(aan),
+                              "niet_storen": (not groep) and aan in niet_storen})
 
     def contact(self, nk, data):
         doel = (data.get("naam") or "").strip().lower()
@@ -1104,6 +1114,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise Fout(403, "%s is niet bereikbaar", namen[doel])
             if not is_bereikbaar(doel):
                 raise Fout(404, "%s is niet online", namen[doel])
+            if doel in niet_storen:
+                # Niet storen: niet laten overgaan, wel als gemiste oproep melden
+                stuur_gebeurtenis(doel, {"soort": "gemiste_oproep", "van": namen[nk]})
+                raise Fout(409, "%s heeft niet storen aan. Je oproep wordt als gemiste oproep gemeld.", namen[doel])
             if in_gesprek(nk):
                 raise Fout(409, "Je bent al in gesprek")
             if in_gesprek(doel):
@@ -1117,9 +1131,11 @@ class Handler(BaseHTTPRequestHandler):
         if not gs or nk not in (gs["beller"], gs["gebelde"]):
             raise Fout(404, "Dit gesprek bestaat niet meer")
         if pad == "/overgaan":
-            if gs["status"] == "gaat over" and nk == gs["gebelde"]:
+            if gs["status"] == "gaat over" and nk == gs["gebelde"] and not gs.get("gemeld"):
+                gs["gemeld"] = True
                 gesprek_gebeurtenis(gs["beller"], gid, "gaat_over")
-            return self.stuur_json(200, {"ok": True})
+            # De ontvanger vraagt dit regelmatig, zodat het nooit blijft rinkelen als de beller al weg is
+            return self.stuur_json(200, {"ok": True, "status": gs["status"]})
         if pad == "/opnemen":
             if gs["status"] != "gaat over" or nk != gs["gebelde"]:
                 raise Fout(409, "Dit gesprek kan niet meer worden opgenomen")
@@ -1128,7 +1144,10 @@ class Handler(BaseHTTPRequestHandler):
             gesprek_gebeurtenis(gs["beller"], gid, "aangenomen")
             return self.stuur_json(200, {"ok": True})
         if gs["status"] == "gaat over":
-            wat = "geweigerd" if nk == gs["gebelde"] else "gemist"
+            if data.get("reden") == "gemist":
+                wat = "gemist"  # niet opgenomen binnen de tijd
+            else:
+                wat = "geweigerd" if nk == gs["gebelde"] else "gemist"
         else:
             wat = "beeindigd"
         beeindig_gesprek(gid, door=nk, gebeurtenis=wat)
