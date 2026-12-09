@@ -21,18 +21,13 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSIE = "3"
+VERSIE = "4"
 # Niet in /tmp: dat staat soms in het werkgeheugen, en dat is te klein voor grote bestanden.
 BESTANDEN_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bestanden_opslag")
 MAX_BESTAND = 1024 * 1024 * 1024     # 1 GB per bestand
 MAX_TOTAAL = 3 * 1024 * 1024 * 1024  # samen maximaal 3 GB op de server
 VRIJ_HOUDEN = 200 * 1024 * 1024      # altijd 200 MB schijfruimte vrij laten
 BESTAND_LEVENSDUUR = 24 * 3600      # bestanden worden na 24 uur verwijderd
-GEVAARLIJK = {
-    ".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".msp", ".vbs", ".vbe", ".js",
-    ".jse", ".ps1", ".psm1", ".lnk", ".reg", ".hta", ".jar", ".pif", ".cpl", ".wsf",
-    ".wsh", ".dll", ".sys", ".inf", ".application", ".appx", ".msix", ".url",
-}
 bestanden = {}  # id -> {"pad", "naam", "grootte", "van", "aan", "tijd"}
 POLL_WACHTTIJD = 25          # seconden dat een poll-verzoek maximaal wacht
 ONLINE_TIMEOUT = 60          # na zoveel seconden zonder poll ben je offline
@@ -66,10 +61,6 @@ def veilige_bestandsnaam(naam):
     naam = os.path.basename((naam or "").replace("\\", "/")).strip()
     naam = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", naam).strip(". ")
     return naam[:120]
-
-
-def is_gevaarlijk(naam):
-    return os.path.splitext(naam.lower())[1] in GEVAARLIJK
 
 
 def ruim_bestanden_op(ruimte_nodig=0):
@@ -255,6 +246,11 @@ class Handler(BaseHTTPRequestHandler):
         token = (params.get("token") or [""])[0]
         aan = ((params.get("aan") or ["*"])[0] or "*").strip()
         naam = veilige_bestandsnaam((params.get("naam") or [""])[0])
+        soort = "spraak" if (params.get("soort") or [""])[0] == "spraak" else "bestand"
+        try:
+            duur = max(0, min(3600, int((params.get("duur") or ["0"])[0])))
+        except ValueError:
+            duur = 0
         try:
             lengte = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -262,8 +258,6 @@ class Handler(BaseHTTPRequestHandler):
         fout = None
         if not naam:
             fout = (400, "Ongeldige bestandsnaam")
-        elif is_gevaarlijk(naam):
-            fout = (400, "Dit soort bestand (bijvoorbeeld .exe) mag niet verstuurd worden, voor de veiligheid")
         elif lengte <= 0:
             fout = (400, "Leeg bestand")
         elif lengte > MAX_BESTAND:
@@ -318,7 +312,10 @@ class Handler(BaseHTTPRequestHandler):
                 "pad": pad, "naam": naam, "grootte": lengte,
                 "van": van, "aan": aan, "tijd": time.time(),
             }
-            b = voeg_bericht_toe(van, aan, naam, soort="bestand", bestand_id=bid, grootte=lengte)
+            extra = {"bestand_id": bid, "grootte": lengte}
+            if soort == "spraak":
+                extra["duur"] = duur
+            b = voeg_bericht_toe(van, aan, naam, soort=soort, **extra)
         self.stuur_json(200, {"ok": True, "id": b["id"], "bestand_id": bid})
 
     def do_POST(self):
