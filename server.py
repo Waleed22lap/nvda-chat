@@ -10,18 +10,21 @@ Starten:  python server.py
 De poort komt uit de omgevingsvariabele PORT (Render zet die zelf), anders 8000.
 """
 
+import base64
+import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
+import struct
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSIE = "4"
+VERSIE = "5"
 # Niet in /tmp: dat staat soms in het werkgeheugen, en dat is te klein voor grote bestanden.
 BESTANDEN_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bestanden_opslag")
 MAX_BESTAND = 1024 * 1024 * 1024     # 1 GB per bestand
@@ -40,6 +43,8 @@ lock = threading.Lock()
 nieuw_bericht = threading.Condition(lock)
 berichten = deque(maxlen=MAX_BERICHTEN)  # dicts: id, van, aan, tekst, tijd
 volgend_id = 1
+gesprekken = {}  # id -> {"beller", "gebelde", "status", "tijd", "verbindingen": {naam_klein: WsVerbinding}}
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 gebruikers = {}  # token -> {"naam": str, "laatst": float, "laatst_verstuurd": float}
 
 
@@ -56,6 +61,105 @@ def ruim_op():
     for token in [t for t, g in gebruikers.items() if nu - g["laatst"] > 3600]:
         del gebruikers[token]
 
+
+# ---------------- spraakgesprekken ----------------
+
+class WsVerbinding:
+    """Een WebSocket-verbinding met een deelnemer aan een gesprek."""
+
+    def __init__(self, wfile):
+        self.wfile = wfile
+        self.lock = threading.Lock()
+        self.open = True
+
+    def stuur(self, opcode, data=b""):
+        n = len(data)
+        if n < 126:
+            kop = bytes([0x80 | opcode, n])
+        elif n < 65536:
+            kop = bytes([0x80 | opcode, 126]) + struct.pack(">H", n)
+        else:
+            kop = bytes([0x80 | opcode, 127]) + struct.pack(">Q", n)
+        with self.lock:
+            if not self.open:
+                return
+            try:
+                self.wfile.write(kop + data)
+            except OSError:
+                self.open = False
+
+    def sluit(self):
+        if self.open:
+            self.stuur(8)
+        self.open = False
+
+
+def ws_xor(data, masker):
+    if not data:
+        return data
+    m = (masker * (len(data) // 4 + 1))[: len(data)]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(len(data), "big")
+
+
+def lees_ws_frame(rfile):
+    kop = rfile.read(2)
+    if len(kop) < 2:
+        return None
+    opcode = kop[0] & 0x0F
+    gemaskeerd = kop[1] & 0x80
+    n = kop[1] & 0x7F
+    if n == 126:
+        n = struct.unpack(">H", rfile.read(2))[0]
+    elif n == 127:
+        n = struct.unpack(">Q", rfile.read(8))[0]
+    if n > 1024 * 1024:
+        return None
+    masker = rfile.read(4) if gemaskeerd else None
+    data = rfile.read(n)
+    if len(data) < n:
+        return None
+    if masker:
+        data = ws_xor(data, masker)
+    return opcode, data
+
+
+def in_gesprek(naam):
+    naam = naam.lower()
+    return any(
+        g["status"] in ("gaat over", "actief") and naam in (g["beller"].lower(), g["gebelde"].lower())
+        for g in gesprekken.values()
+    )
+
+
+def andere_deelnemer(g, naam):
+    return g["gebelde"] if naam.lower() == g["beller"].lower() else g["beller"]
+
+
+def beeindig_gesprek(gid, door=None, gebeurtenis="beeindigd"):
+    """Zet een gesprek op klaar en laat de andere deelnemer het weten (lock vasthouden)."""
+    g = gesprekken.get(gid)
+    if not g or g["status"] == "klaar":
+        return
+    g["status"] = "klaar"
+    g["tijd"] = time.time()
+    for naam in (g["beller"], g["gebelde"]):
+        if door and naam.lower() == door.lower():
+            continue
+        voeg_bericht_toe("server", naam, gebeurtenis, soort="gesprek", gesprek_id=gid, gebeurtenis=gebeurtenis)
+    for v in list(g["verbindingen"].values()):
+        v.sluit()
+
+
+def ruim_gesprekken_op():
+    nu = time.time()
+    for gid, g in list(gesprekken.items()):
+        if g["status"] == "gaat over" and nu - g["tijd"] > 90:
+            beeindig_gesprek(gid, gebeurtenis="gemist")
+        if g["status"] == "klaar" and nu - g["tijd"] > 60:
+            del gesprekken[gid]
+
+
+# ---------------- bestanden ----------------
 
 def veilige_bestandsnaam(naam):
     naam = os.path.basename((naam or "").replace("\\", "/")).strip()
@@ -165,6 +269,10 @@ class Handler(BaseHTTPRequestHandler):
         params = parse_qs(url.query)
         token = (params.get("token") or [""])[0]
 
+        if url.path == "/audio":
+            self.audio_websocket(params)
+            return
+
         if url.path in ("/", "/gezond"):
             self.stuur_json(200, {"ok": True, "dienst": "NVDA Chat", "versie": VERSIE})
             return
@@ -239,6 +347,62 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self.stuur_json(404, {"fout": "Onbekend adres"})
+
+    # ---- WebSocket voor het geluid van een gesprek ----
+    def audio_websocket(self, params):
+        token = (params.get("token") or [""])[0]
+        gid = (params.get("gesprek") or [""])[0]
+        sleutel = self.headers.get("Sec-WebSocket-Key")
+        if not sleutel or "websocket" not in (self.headers.get("Upgrade") or "").lower():
+            self.stuur_json(400, {"fout": "Alleen WebSocket"})
+            return
+        with lock:
+            g = self.gebruiker(token)
+            gs = gesprekken.get(gid)
+            if not g or not gs or gs["status"] != "actief" or g["naam"].lower() not in (
+                gs["beller"].lower(), gs["gebelde"].lower()
+            ):
+                self.stuur_json(403, {"fout": "Geen actief gesprek"})
+                return
+            naam = g["naam"]
+            ander = andere_deelnemer(gs, naam).lower()
+        accept = base64.b64encode(hashlib.sha1((sleutel + WS_GUID).encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.close_connection = True
+        conn = WsVerbinding(self.wfile)
+        with lock:
+            oud = gs["verbindingen"].get(naam.lower())
+            if oud:
+                oud.sluit()
+            gs["verbindingen"][naam.lower()] = conn
+        self.connection.settimeout(30)
+        try:
+            while conn.open:
+                frame = lees_ws_frame(self.rfile)
+                if frame is None:
+                    break
+                opcode, data = frame
+                if opcode == 8:
+                    break
+                if opcode == 9:
+                    conn.stuur(10, data)
+                    continue
+                if opcode in (0, 2):
+                    peer = gs["verbindingen"].get(ander)
+                    if peer:
+                        peer.stuur(2, data)
+        except (OSError, struct.error):
+            pass
+        finally:
+            with lock:
+                if gs["verbindingen"].get(naam.lower()) is conn:
+                    del gs["verbindingen"][naam.lower()]
+                    beeindig_gesprek(gid, door=None, gebeurtenis="beeindigd")
+            conn.open = False
 
     # ---- POST ----
     def ontvang_bestand(self, url):
@@ -350,6 +514,63 @@ class Handler(BaseHTTPRequestHandler):
                 nieuw_bericht.notify_all()
                 laatste = berichten[-1]["id"] if berichten else 0
                 self.stuur_json(200, {"token": token, "naam": naam, "laatste_id": laatste})
+            return
+
+        if url.path in ("/bellen", "/opnemen", "/ophangen"):
+            with lock:
+                g = self.gebruiker(data.get("token"))
+                if not g:
+                    self.stuur_json(401, {"fout": "Niet ingelogd"})
+                    return
+                ruim_gesprekken_op()
+                naam = g["naam"]
+                if url.path == "/bellen":
+                    aan = (data.get("aan") or "").strip()
+                    if not geldige_naam(aan) or aan.lower() == naam.lower():
+                        self.stuur_json(400, {"fout": "Kies eerst een persoon om te bellen"})
+                        return
+                    online = {n.lower(): n for n in online_namen()}
+                    if aan.lower() not in online:
+                        self.stuur_json(404, {"fout": aan + " is niet online"})
+                        return
+                    if in_gesprek(naam):
+                        self.stuur_json(409, {"fout": "Je bent al in gesprek"})
+                        return
+                    if in_gesprek(aan):
+                        self.stuur_json(409, {"fout": aan + " is al in gesprek"})
+                        return
+                    gid = secrets.token_urlsafe(12)
+                    gesprekken[gid] = {
+                        "beller": naam, "gebelde": online[aan.lower()], "status": "gaat over",
+                        "tijd": time.time(), "verbindingen": {},
+                    }
+                    voeg_bericht_toe(naam, online[aan.lower()], "oproep", soort="oproep", gesprek_id=gid)
+                    self.stuur_json(200, {"ok": True, "gesprek_id": gid})
+                    return
+                gid = data.get("gesprek_id") or ""
+                gs = gesprekken.get(gid)
+                if not gs or naam.lower() not in (gs["beller"].lower(), gs["gebelde"].lower()):
+                    self.stuur_json(404, {"fout": "Dit gesprek bestaat niet meer"})
+                    return
+                if url.path == "/opnemen":
+                    if gs["status"] != "gaat over" or naam.lower() != gs["gebelde"].lower():
+                        self.stuur_json(409, {"fout": "Dit gesprek kan niet meer worden opgenomen"})
+                        return
+                    gs["status"] = "actief"
+                    gs["tijd"] = time.time()
+                    voeg_bericht_toe(
+                        "server", gs["beller"], "aangenomen", soort="gesprek",
+                        gesprek_id=gid, gebeurtenis="aangenomen",
+                    )
+                    self.stuur_json(200, {"ok": True})
+                    return
+                # ophangen
+                if gs["status"] == "gaat over":
+                    gebeurtenis = "geweigerd" if naam.lower() == gs["gebelde"].lower() else "gemist"
+                else:
+                    gebeurtenis = "beeindigd"
+                beeindig_gesprek(gid, door=naam, gebeurtenis=gebeurtenis)
+                self.stuur_json(200, {"ok": True})
             return
 
         if url.path == "/uitloggen":
