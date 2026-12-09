@@ -150,9 +150,26 @@ _RESERVE = {  # als een wav niet afspeelt: een piepje
 }
 
 
-def effect(naam):
+def _gekozen(naam):
+	"""Beltoon en gesprekstonen volgens de instellingen."""
+	try:
+		import config
+		c = config.conf["nvdaChat"]
+		if naam == "beltoon":
+			return "beltoon_" + c["beltoon"]
+		if naam in ("gaat_over", "verbonden", "opgehangen"):
+			return naam + "_" + c["gesprekstonen"]
+	except Exception:
+		pass
+	return naam
+
+
+def effect(naam, letterlijk=False):
 	"""Speelt een kort geluid af (zonder te wachten)."""
-	pad = _os.path.join(_EFFECTEN, naam + ".wav")
+	gekozen = naam if letterlijk else _gekozen(naam)
+	pad = _os.path.join(_EFFECTEN, gekozen + ".wav")
+	if not _os.path.exists(pad):
+		pad = _os.path.join(_EFFECTEN, naam + ".wav")
 	try:
 		import nvwave
 		nvwave.playWaveFile(pad, asynchronous=True)
@@ -161,7 +178,7 @@ def effect(naam):
 		pass
 	try:
 		import tones
-		hz, ms = _RESERVE.get(naam, (800, 50))
+		hz, ms = _RESERVE.get(naam.split("_")[0] if naam not in _RESERVE else naam, (800, 50))
 		tones.beep(hz, ms)
 	except Exception:
 		pass

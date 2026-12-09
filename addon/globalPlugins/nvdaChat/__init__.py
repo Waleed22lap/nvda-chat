@@ -43,6 +43,8 @@ config.conf.spec["nvdaChat"] = {
 	"spraakAutomatisch": "boolean(default=False)",
 	"echoOnderdrukking": "boolean(default=True)",
 	"belkwaliteit": "option('hoog', 'zuinig', default='hoog')",
+	"beltoon": "string(default='marimba')",
+	"gesprekstonen": "string(default='zacht')",
 	"spraakVerbeteren": "boolean(default=True)",
 	"updates": "boolean(default=True)",
 	"communityBuiten": "boolean(default=False)",
@@ -208,7 +210,6 @@ class ChatVenster(wx.Dialog):
 		knop(_("Bestand &kiezen en versturen..."), self.bij_bestand_versturen)
 		knop(_("Bestand &opslaan"), self.bij_bestand_opslaan)
 		self.knop_opnemen = knop(_("Spraakbericht op&nemen"), self.bij_opnemen)
-		knop(_("Spraakbericht afs&pelen"), self.bij_afspelen)
 		knop(_("Be&llen"), self.bij_bellen)
 		knop(_("&Recente oproepen..."), lambda e: self.plugin.toon_oproepen(self))
 		knop(_("Nieuwe c&hat of contact..."), self.bij_nieuwe_chat)
@@ -1033,6 +1034,42 @@ class ChatInstellingen(SettingsPanel):
 			choices=[_("Hoog, studio (gebruikt meer internet)"), _("Zuinig (voor langzaam internet)")],
 		)
 		self.kwaliteit.SetSelection(0 if c["belkwaliteit"] == "hoog" else 1)
+		from .geluid import effect
+		self._effect = effect
+		BELTONEN = [
+			("marimba", _("Marimba")), ("klokjes", _("Klokjes")), ("harp", _("Harp")),
+			("kalimba", _("Kalimba")), ("piano", _("Elektrische piano")), ("zacht", _("Zacht glas")),
+		]
+		GESPREKSTONEN = [
+			("zacht", _("Zacht (standaard)")), ("klokjes", _("Klokjes")), ("marimba", _("Marimba")),
+			("klassiek", _("Klassieke telefoon")),
+		]
+		self.beltonen = [k for k, _l in BELTONEN]
+		# Met de pijltjes door de lijst gaan speelt elke beltoon meteen af (voorbeeld).
+		self.beltoon = helper.addLabeledControl(
+			_("&Beltoon (met de pijltjes hoor je meteen een voorbeeld)"), wx.Choice, choices=[l for _k, l in BELTONEN])
+		self.beltoon.SetSelection(self.beltonen.index(c["beltoon"]) if c["beltoon"] in self.beltonen else 0)
+		self.beltoon.Bind(wx.EVT_CHOICE, lambda e: self._luister("beltoon_" + self.beltonen[self.beltoon.GetSelection()]))
+		self.tonensets = [k for k, _l in GESPREKSTONEN]
+		self.gesprekstonen = helper.addLabeledControl(
+			_("Gesp&rekstonen (gaat over, verbonden, opgehangen; met de pijltjes hoor je een voorbeeld)"), wx.Choice,
+			choices=[l for _k, l in GESPREKSTONEN])
+		self.gesprekstonen.SetSelection(self.tonensets.index(c["gesprekstonen"]) if c["gesprekstonen"] in self.tonensets else 0)
+		self.gesprekstonen.Bind(wx.EVT_CHOICE, lambda e: self._luister_set(self.tonensets[self.gesprekstonen.GetSelection()]))
+		voorbeeld = guiHelper.ButtonHelper(wx.HORIZONTAL)
+		voorbeeld.addButton(self, label=_("Beltoon a&fspelen")).Bind(
+			wx.EVT_BUTTON, lambda e: self._luister("beltoon_" + self.beltonen[max(0, self.beltoon.GetSelection())]))
+		voorbeeld.addButton(self, label=_("Gesprekstonen afspele&n")).Bind(
+			wx.EVT_BUTTON, lambda e: self._luister_set(self.tonensets[max(0, self.gesprekstonen.GetSelection())]))
+		helper.addItem(voorbeeld)
+
+	def _luister(self, naam):
+		self._effect(naam, letterlijk=True)
+
+	def _luister_set(self, setnaam):
+		self._effect("gaat_over_" + setnaam, letterlijk=True)
+		wx.CallLater(1300, self._effect, "verbonden_" + setnaam, letterlijk=True)
+		wx.CallLater(2300, self._effect, "opgehangen_" + setnaam, letterlijk=True)
 
 	def _status_tekst(self):
 		c = conf()
@@ -1062,6 +1099,8 @@ class ChatInstellingen(SettingsPanel):
 		for sleutel, v in self.vinkjes.items():
 			c[sleutel] = v.GetValue()
 		c["belkwaliteit"] = "hoog" if self.kwaliteit.GetSelection() == 0 else "zuinig"
+		c["beltoon"] = self.beltonen[max(0, self.beltoon.GetSelection())]
+		c["gesprekstonen"] = self.tonensets[max(0, self.gesprekstonen.GetSelection())]
 		if oude_server != c["server"] and GlobalPlugin.huidige:
 			GlobalPlugin.huidige.uitloggen(stil=True)
 
