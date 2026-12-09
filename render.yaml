@@ -6,3 +6,6 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: python server.py
     healthCheckPath: /gezond
+    envVars:
+      - key: DATABASE_URL
+        sync: false
