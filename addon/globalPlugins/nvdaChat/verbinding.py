@@ -158,6 +158,7 @@ class Verbinding:
 		self.bij_overzicht = bij_overzicht
 		self.verbonden = False
 		self.zichtbaar = False  # True als het chatvenster open is: alleen dan sta je online
+		self.niet_storen = False  # True als "niet storen" aan staat
 		self._stop = threading.Event()
 		self._thread = None
 
@@ -192,7 +193,7 @@ class Verbinding:
 
 	def aanwezig(self, zichtbaar):
 		self.zichtbaar = bool(zichtbaar)
-		return self._verzoek("/aanwezig", {"zichtbaar": self.zichtbaar}, wachttijd=10)
+		return self._verzoek("/aanwezig", {"zichtbaar": self.zichtbaar, "niet_storen": self.niet_storen}, wachttijd=10)
 
 	def typen(self, aan):
 		return self._verzoek("/typen", {"aan": aan}, wachttijd=5)
@@ -323,7 +324,8 @@ class Verbinding:
 						eerste_keer = False
 					wacht = 2
 				antwoord = self._get(
-					"/poll?sinds=%d&ev=%d&zichtbaar=%d" % (self.sinds, self.ev, 1 if self.zichtbaar else 0), wachttijd=40
+					"/poll?sinds=%d&ev=%d&zichtbaar=%d&ns=%d" % (
+						self.sinds, self.ev, 1 if self.zichtbaar else 0, 1 if self.niet_storen else 0), wachttijd=40
 				)
 				if self._stop.is_set():
 					break

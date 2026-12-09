@@ -41,6 +41,7 @@ config.conf.spec["nvdaChat"] = {
 	"meldOnline": "boolean(default=True)",
 	"meldTypen": "boolean(default=True)",
 	"spraakAutomatisch": "boolean(default=False)",
+	"nietStoren": "boolean(default=False)",
 	"echoOnderdrukking": "boolean(default=True)",
 	"belkwaliteit": "option('hoog', 'zuinig', default='hoog')",
 	"beltoon": "string(default='marimba')",
@@ -177,12 +178,18 @@ class ChatVenster(wx.Dialog):
 		hoofd = wx.BoxSizer(wx.VERTICAL)
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 
+		# Menu bovenin: wat staat er in de lijst? Standaard Chats.
+		self.weergaven = [
+			("chats", _("Chats")), ("favorieten", _("Favorieten")), ("contacten", _("Contacten")),
+			("groepen", _("Groepen")), ("oproepen", _("Oproepen")), ("geblokkeerd", _("Geblokkeerd")),
+		]
+		self.weergave = "chats"
+		self.menu = helper.addLabeledControl(_("&Menu"), wx.Choice, choices=[t for _k, t in self.weergaven])
+		self.menu.SetSelection(0)
+		self.menu.Bind(wx.EVT_CHOICE, self.bij_menu)
 		self.zoek = helper.addLabeledControl(_("&Zoek chat of persoon"), wx.TextCtrl, style=wx.TE_PROCESS_ENTER)
 		self.zoek.Bind(wx.EVT_TEXT, lambda e: self.vul_chats(meld=True))
 		self.zoek.Bind(wx.EVT_TEXT_ENTER, lambda e: self.chatlijst.SetFocus())
-		self.alleen_favorieten = False
-		self.knop_favorieten = helper.addItem(wx.Button(self, label=_("Alleen &favorieten tonen")))
-		self.knop_favorieten.Bind(wx.EVT_BUTTON, self.bij_favorieten)
 		self.chatlijst = helper.addLabeledControl(_("&Chats"), wx.ListBox, choices=[])
 		self.chatlijst.SetMinSize((500, 160))
 		self.chatlijst.Bind(wx.EVT_LISTBOX, self.bij_chat_gekozen)
@@ -215,11 +222,11 @@ class ChatVenster(wx.Dialog):
 		knop(_("Bestand &opslaan"), self.bij_bestand_opslaan)
 		self.knop_opnemen = knop(_("Spraakbericht op&nemen"), self.bij_opnemen)
 		knop(_("Be&llen"), self.bij_bellen)
-		knop(_("&Recente oproepen..."), lambda e: self.plugin.toon_oproepen(self))
 		knop(_("Nieuwe c&hat of contact..."), self.bij_nieuwe_chat)
 		knop(_("Nieuwe &groep..."), self.bij_nieuwe_groep)
 		knop(_("Chat-op&ties (blokkeren, favoriet)..."), self.bij_chatmenu)
 		self.knop_gesprek = knop(_("Naar het gesprek (&W)"), lambda e: self.plugin.script_gesprekTonen(None))
+		self.knop_niet_storen = knop(_("Niet stor&en aanzetten"), lambda e: self.plugin.zet_niet_storen(not conf()["nietStoren"]))
 		knop(_("&Sluiten"), lambda e: self.Close(), id=wx.ID_CLOSE)
 		helper.addItem(knoppen)
 
@@ -238,6 +245,7 @@ class ChatVenster(wx.Dialog):
 		self.ververs_timer.Start(60000)
 
 		self.werk_gesprekknop_bij()
+		self.werk_niet_storen_bij()
 		self.vul_chats()
 		if self.sleutels:
 			start = 0
@@ -254,16 +262,32 @@ class ChatVenster(wx.Dialog):
 	# ---- chatlijst ----
 	def vul_chats(self, meld=False):
 		zoekwoord = self.zoek.GetValue().strip().lower()
-		items = self.plugin.chat_overzicht()
-		if self.alleen_favorieten:
-			items = [i for i in items if self.plugin.contacten.get(i["sleutel"])]
+		p = self.plugin
+		if self.weergave == "oproepen":
+			items = [{
+				"sleutel": o.get("naam", "").lower(), "naam": o.get("naam", ""),
+				"tekst": "%s. %s" % (oproep_tekst(o), _("Enter om te bellen")),
+			} for o in reversed(p.oproepen) if o.get("naam")]
+		else:
+			items = p.chat_overzicht()
+			if self.weergave == "favorieten":
+				items = [i for i in items if p.contacten.get(i["sleutel"])]
+			elif self.weergave == "contacten":
+				items = [i for i in items if i["sleutel"] in p.contacten]
+			elif self.weergave == "groepen":
+				items = [i for i in items if chat_soort(i["sleutel"]) == "groep"]
+			elif self.weergave == "geblokkeerd":
+				items = [i for i in items if i["sleutel"] in p.geblokkeerd]
 		if zoekwoord:
 			items = [i for i in items if zoekwoord in i["naam"].lower()]
 			items.sort(key=lambda i: not i["naam"].lower().startswith(zoekwoord))
 		oud = self.huidige
 		self.sleutels = [i["sleutel"] for i in items]
+		self.namen_in_lijst = [i["naam"] for i in items]
 		self.chatlijst.SetItems([i["tekst"] for i in items])
-		if oud in self.sleutels:
+		if self.weergave == "oproepen":
+			pass  # bij oproepen niet naar de vorige chat springen (een naam kan vaak voorkomen)
+		elif oud in self.sleutels:
 			self.chatlijst.SetSelection(self.sleutels.index(oud))
 		elif self.sleutels and zoekwoord:
 			self.chatlijst.SetSelection(0)
@@ -276,19 +300,27 @@ class ChatVenster(wx.Dialog):
 			else:
 				ui.message(_("Niets gevonden. Kies Nieuwe chat of contact om iemand te zoeken."))
 
-	def bij_favorieten(self, event):
-		self.alleen_favorieten = not self.alleen_favorieten
-		self.knop_favorieten.SetLabel(_("Alle chats tonen (&F)") if self.alleen_favorieten else _("Alleen &favorieten tonen"))
+	def bij_menu(self, event):
+		sel = self.menu.GetSelection()
+		if not 0 <= sel < len(self.weergaven):
+			return
+		self.weergave = self.weergaven[sel][0]
 		self.vul_chats()
-		if self.alleen_favorieten:
-			n = len(self.sleutels)
-			ui.message(_("Alleen favorieten: %d") % n if n else _("Je hebt nog geen favorieten. Markeer iemand als favoriet via Chat-opties."))
-		else:
-			ui.message(_("Alle chats"))
 		if self.sleutels:
 			self.chatlijst.SetSelection(0)
 			self.kies_chat(self.sleutels[0])
-		self.chatlijst.SetFocus()
+		n = len(self.sleutels)
+		leeg = {
+			"chats": _("Nog geen chats"), "favorieten": _("Je hebt nog geen favorieten. Markeer iemand als favoriet via Chat-opties."),
+			"contacten": _("Je hebt nog geen contacten"), "groepen": _("Je zit nog niet in een groep"),
+			"oproepen": _("Nog geen oproepen"), "geblokkeerd": _("Je hebt niemand geblokkeerd"),
+		}
+		wx.CallLater(400, ui.message, (_("%d in de lijst") % n) if n else leeg[self.weergave])
+
+	def werk_niet_storen_bij(self):
+		aan = conf()["nietStoren"]
+		self.knop_niet_storen.SetLabel(_("Niet stor&en uitzetten") if aan else _("Niet stor&en aanzetten"))
+		self.SetTitle(_("NVDA Chat (niet storen)") if aan else _("NVDA Chat"))
 
 	def bij_chat_gekozen(self, event):
 		sel = self.chatlijst.GetSelection()
@@ -322,7 +354,11 @@ class ChatVenster(wx.Dialog):
 				self.bij_enter_bericht()
 				return
 			if focus is self.chatlijst:
-				self.invoer.SetFocus()
+				sel = self.chatlijst.GetSelection()
+				if self.weergave == "oproepen" and 0 <= sel < len(self.namen_in_lijst):
+					self.plugin.bel(self.namen_in_lijst[sel])
+				else:
+					self.invoer.SetFocus()
 				return
 		event.Skip()
 
@@ -1161,6 +1197,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.geblokkeerd = set()
 		self.groepen = {}
 		self.online = set()
+		self.niet_storen = set()
 		self.namen = {}
 		self._typen_gemeld = {}
 		self._update_gevraagd = False
@@ -1225,6 +1262,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			bij_overzicht=lambda o: wx.CallAfter(self.zet_overzicht, o),
 		)
 		self.verbinding.zichtbaar = bool(self.venster)
+		self.verbinding.niet_storen = bool(c["nietStoren"])
 		self.verbinding.start()
 
 	def zet_aanwezig(self, zichtbaar):
@@ -1312,6 +1350,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.namen[n.lower()] = n
 		self.groepen = {g["id"]: g for g in o.get("groepen", [])}
 		self.online = {n.lower() for n in o.get("online", [])} | {c["naam"].lower() for c in o.get("contacten", []) if c["online"]}
+		self.niet_storen = {n.lower() for n in o.get("niet_storen", [])}
 		for n in o.get("online", []):
 			self.namen[n.lower()] = n
 		if self.opslag:
@@ -1382,6 +1421,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					delen.append(_("geblokkeerd"))
 				else:
 					delen.append(_("online") if s in self.online else _("offline"))
+					if s in self.niet_storen:
+						delen.append(_("niet storen"))
 			if c.get("ongelezen"):
 				delen.append(_("%d ongelezen") % c["ongelezen"])
 			berichten = c.get("berichten") or []
@@ -1454,6 +1495,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				self.chat_bekeken(self.venster.huidige)
 		if not per_chat:
 			return
+		if c["nietStoren"]:
+			# Niet storen: geen geluid en niet voorlezen. Alleen de chat die je nu open hebt, wordt voorgelezen.
+			sleutel, b, open_ = laatste_melding
+			if open_ and c["voorlezen"]:
+				ui.message("%s: %s" % (b.get("van", ""), inhoud_tekst(b)))
+			return
 		if achterstand and sum(per_chat.values()) > 1:
 			if c["geluid"]:
 				effect("bericht")
@@ -1493,7 +1540,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		soort = e.get("soort")
 		c = conf()
 		if soort == "oproep":
-			self.inkomend_gesprek(e.get("van", ""), e.get("gesprek_id"))
+			if c["nietStoren"]:
+				# Niet storen staat aan (de server wist het nog niet): stil weigeren en als gemist bewaren
+				gid = e.get("gesprek_id")
+				v = self.verbinding
+				if v and gid:
+					threading.Thread(target=self._stil, args=(lambda: v.ophangen(gid, "gemist"),), daemon=True).start()
+				self.gemiste_oproep(e.get("van", ""))
+			else:
+				self.inkomend_gesprek(e.get("van", ""), e.get("gesprek_id"))
+		elif soort == "gemiste_oproep":
+			self.gemiste_oproep(e.get("van", ""))
 		elif soort == "gesprek":
 			if self.gesprek and self.gesprek.gesprek_id == e.get("gesprek_id"):
 				self.gesprek.gebeurtenis(e.get("gebeurtenis"))
@@ -1501,7 +1558,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			van = e.get("van", "")
 			sleutel = e.get("chat") or van.lower()
 			nu = time.time()
-			if c["meldTypen"] and self.venster and self.venster.is_open(sleutel) and nu - self._typen_gemeld.get(van, 0) > 10:
+			if c["meldTypen"] and not c["nietStoren"] and self.venster and self.venster.is_open(sleutel) and nu - self._typen_gemeld.get(van, 0) > 10:
 				self._typen_gemeld[van] = nu
 				ui.message(_("%s typt...") % van)
 		elif soort == "ontvangen":
@@ -1524,7 +1581,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if soort == "online":
 				nieuw = nk not in self.online
 				self.online.add(nk)
-				if nieuw and c["meldOnline"] and nk in self.contacten:
+				if nieuw and c["meldOnline"] and not c["nietStoren"] and nk in self.contacten:
 					if c["geluid"]:
 						effect("online")
 					ui.message(_("%s is online") % naam)
@@ -1561,6 +1618,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				melding = _("Verstuurd")
 				if chat_soort(chat) == "persoon" and not res.get("bereikbaar", res.get("online")):
 					melding = _("Verstuurd. %s is offline en krijgt het bericht later.") % self.weergavenaam(chat)
+				elif res.get("niet_storen"):
+					melding = _("Verstuurd. %s heeft niet storen aan en krijgt het bericht zonder melding.") % self.weergavenaam(chat)
 				wx.CallAfter(self._eigen, chat, {"id": res.get("id"), "soort": "bericht", "tekst": tekst}, melding)
 			except ServerFout as e:
 				wx.CallAfter(ui.message, _("Niet verstuurd: %s") % e.melding)
@@ -1960,6 +2019,35 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if parent is None:
 			gui.mainFrame.postPopup()
 
+	def gemiste_oproep(self, van):
+		"""Een oproep die stil is binnengekomen (niet storen): bewaren als gemist gesprek."""
+		if not van:
+			return
+		self.oproepen.append({"naam": van, "richting": "in", "soort": "gemist", "tijd": int(time.time()), "duur": 0})
+		del self.oproepen[:-100]
+		self.bewaar_oproepen()
+		if self.opslag:
+			sleutel = van.lower()
+			self.opslag.voeg_toe(sleutel, {
+				"soort": "oproep", "richting": "in", "oproep": "gemist", "duur": 0, "naam": van, "tijd": int(time.time()),
+			}, van, ongelezen=True)
+			if self.venster:
+				self.venster.vul_chats()
+				if self.venster.huidige == sleutel:
+					self.venster.vul_berichten()
+
+	def zet_niet_storen(self, aan):
+		c = conf()
+		c["nietStoren"] = bool(aan)
+		v = self.verbinding
+		if v:
+			v.niet_storen = bool(aan)
+			threading.Thread(target=self._stil, args=(lambda: v.aanwezig(v.zichtbaar),), daemon=True).start()
+		if self.venster:
+			self.venster.werk_niet_storen_bij()
+		ui.message(_("Niet storen staat aan. Je hoort geen meldingen en oproepen gaan niet over. Anderen horen dat je niet gestoord wilt worden.")
+		           if aan else _("Niet storen staat uit"))
+
 	def gesprek_klaar(self, venster, melding, soort="gesprek", duur=0):
 		self.oproepen.append({"naam": venster.ander, "richting": venster.richting, "soort": soort, "tijd": int(time.time()), "duur": duur})
 		del self.oproepen[:-100]
@@ -2180,6 +2268,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.gesprek.toon()
 		else:
 			ui.message(_("Je bent niet in gesprek"))
+
+	@script(description=_("Zet niet storen aan of uit"), category=CATEGORIE)
+	def script_nietStoren(self, gesture):
+		self.zet_niet_storen(not conf()["nietStoren"])
 
 	@script(description=_("Toont de lijst met recente oproepen"), category=CATEGORIE)
 	def script_recenteOproepen(self, gesture):
