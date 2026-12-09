@@ -1,10 +1,11 @@
-"""NVDA Chat - server (versie 7).
+"""NVDA Chat - server (versie 9).
 
 Berichten, bestanden, spraakberichten en spraakgesprekken tussen NVDA-gebruikers.
 - Accounts met wachtwoord (veilig opgeslagen met PBKDF2)
 - Berichten worden bewaard in een database, ook voor mensen die offline zijn
 - Contacten, favorieten, blokkeren, groepen
-- "Is aan het typen" en "gelezen"
+- "Is aan het typen", "ontvangen" en "gelezen"
+- Wachtwoord vergeten: herstelcode per e-mail (via Brevo, zie BREVO_API_KEY)
 - Updates van de add-on via /addon/versie en /addon/download
 
 Database: als DATABASE_URL is ingesteld (PostgreSQL, bijvoorbeeld Neon) wordt die gebruikt,
@@ -23,11 +24,12 @@ import sqlite3
 import struct
 import threading
 import time
+import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "8"
+VERSIE = "9"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -46,6 +48,14 @@ MIN_TIJD_TUSSEN_BERICHTEN = 0.3
 PBKDF2_RONDES = 120000
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 GERESERVEERD = {"server", "iedereen", "systeem", "admin", "nvda"}
+HERSTEL_GELDIG = 15 * 60       # de code uit de mail werkt 15 minuten
+HERSTEL_POGINGEN = 5
+# E-mail versturen (wachtwoord vergeten). Render (gratis) blokkeert SMTP, dus via een HTTPS-dienst:
+# Brevo: zet BREVO_API_KEY en MAIL_AFZENDER (een e-mailadres dat in Brevo is bevestigd).
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+MAIL_AFZENDER = os.environ.get("MAIL_AFZENDER", "").strip()
+MAIL_NAAM = os.environ.get("MAIL_NAAM", "NVDA Chat").strip()
+EMAIL_PATROON = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 lock = threading.RLock()
 wakker = threading.Condition(lock)
@@ -124,8 +134,21 @@ class Database:
                 id TEXT PRIMARY KEY, naam TEXT NOT NULL, eigenaar TEXT NOT NULL, aangemaakt BIGINT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS groepsleden (
                 groep TEXT NOT NULL, naam_klein TEXT NOT NULL, PRIMARY KEY (groep, naam_klein))""",
+            """CREATE TABLE IF NOT EXISTS herstel (
+                naam_klein TEXT PRIMARY KEY, code_hash TEXT NOT NULL, verloopt BIGINT NOT NULL,
+                pogingen INTEGER NOT NULL DEFAULT 0)""",
         ):
             self.uitvoeren(sql)
+        # Nieuwe kolom voor bestaande databases: e-mailadres (voor wachtwoord vergeten)
+        try:
+            if self.pg:
+                self.uitvoeren("ALTER TABLE gebruikers ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT ''")
+            else:
+                kolommen = [r[1] for r in self.uitvoeren("PRAGMA table_info(gebruikers)", haal="alle")]
+                if "email" not in kolommen:
+                    self.uitvoeren("ALTER TABLE gebruikers ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+        except Exception as e:
+            print("kolom email toevoegen mislukt:", e)
 
 
 db = None  # wordt in main() gemaakt
@@ -318,6 +341,30 @@ def berichten_voor(nk, sinds, limiet=300):
 def hoogste_id():
     rij = db.uitvoeren("SELECT MAX(id) FROM berichten", haal="een")
     return (rij[0] or 0) if rij else 0
+
+
+def mail_mogelijk():
+    return bool(BREVO_API_KEY and MAIL_AFZENDER)
+
+
+def verstuur_mail(aan, onderwerp, tekst):
+    """Verstuurt een gewone tekstmail via de Brevo-API (HTTPS). Gooit een uitzondering als het mislukt."""
+    data = json.dumps({
+        "sender": {"name": MAIL_NAAM, "email": MAIL_AFZENDER},
+        "to": [{"email": aan}],
+        "subject": onderwerp,
+        "textContent": tekst,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email", data=data, method="POST",
+        headers={"api-key": BREVO_API_KEY, "content-type": "application/json", "accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        r.read()
+
+
+def geldig_email(email):
+    return isinstance(email, str) and len(email) <= 200 and bool(EMAIL_PATROON.match(email.strip()))
 
 
 def groep_info(gid):
@@ -576,7 +623,16 @@ class Handler(BaseHTTPRequestHandler):
             "laatste_id": hoogste_id(),
             "laatste_ev": ev_teller,
             "mijn_cursor": cursors.get(nk, 0),
+            "email": self.mijn_email(nk),
+            "mail_mogelijk": mail_mogelijk(),
         }
+
+    def mijn_email(self, nk):
+        try:
+            rij = db.uitvoeren("SELECT email FROM gebruikers WHERE naam_klein = ?", (nk,), haal="een")
+            return (rij[0] or "") if rij else ""
+        except Exception:
+            return ""
 
     def poll(self, params):
         try:
@@ -599,6 +655,15 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 wakker.wait(min(rest, 5))
             online[nk] = nu()
+            # Afleverbevestiging: de afzender ziet "ontvangen" bij zijn persoonlijke berichten
+            per_afzender = {}
+            for b in nieuw:
+                if b["aan"] == nk and b["soort"] != "info":
+                    vk = b["van"].lower()
+                    per_afzender[vk] = max(per_afzender.get(vk, 0), b["id"])
+            for vk, tot in per_afzender.items():
+                if vk in namen:
+                    stuur_gebeurtenis(vk, {"soort": "ontvangen", "door": namen[nk], "tot_id": tot})
             laatste = max([b["id"] for b in nieuw] + [sinds]) if nieuw else hoogste_id()
             if laatste > cursors.get(nk, 0):
                 # Onthouden tot waar alles is afgeleverd (voor een nieuwe computer of na herinstallatie)
@@ -699,6 +764,10 @@ class Handler(BaseHTTPRequestHandler):
             pad = url.path
             if pad in ("/registreren", "/inloggen"):
                 return self.account(pad, data)
+            if pad == "/herstel/aanvragen":
+                return self.herstel_aanvragen(data)
+            if pad == "/herstel/bevestigen":
+                return self.herstel_bevestigen(data)
             with lock:
                 if pad == "/uitloggen":
                     th = token_hash(data.get("token"))
@@ -721,6 +790,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.versturen(nk, data)
                 if pad == "/wachtwoord":
                     return self.wachtwoord(nk, data)
+                if pad == "/email":
+                    return self.zet_email(nk, data)
                 if pad == "/contact":
                     return self.contact(nk, data)
                 if pad == "/blokkeer":
@@ -752,6 +823,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Fout(400, "Ongeldig wachtwoord")
         nk = naam.lower()
         if pad == "/registreren":
+            email = (data.get("email") or "").strip()
+            if email and not geldig_email(email):
+                raise Fout(400, "Dit e-mailadres klopt niet")
             if not geldige_naam(naam):
                 raise Fout(400, "Ongeldige naam. Gebruik maximaal 30 letters, cijfers, spaties of - _ .")
             if len(wachtwoord) < MIN_WACHTWOORD:
@@ -762,8 +836,8 @@ class Handler(BaseHTTPRequestHandler):
                 if nk in namen:
                     raise Fout(409, "Deze naam is al in gebruik. Kies een andere naam.")
                 begin = hoogste_id()
-                db.uitvoeren("INSERT INTO gebruikers (naam_klein, naam, hash, zout, aangemaakt, cursor) VALUES (?, ?, ?, ?, ?, ?)",
-                             (nk, naam, h, zout, int(nu()), begin))
+                db.uitvoeren("INSERT INTO gebruikers (naam_klein, naam, hash, zout, aangemaakt, cursor, email) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (nk, naam, h, zout, int(nu()), begin, email))
                 namen[nk] = naam
                 cursors[nk] = begin
         else:
@@ -800,6 +874,97 @@ class Handler(BaseHTTPRequestHandler):
             del sessies[th]
             db.uitvoeren("DELETE FROM sessies WHERE token_hash = ?", (th,))
         self.stuur_json(200, {"ok": True})
+
+    def zet_email(self, nk, data):
+        email = (data.get("email") or "").strip()
+        if email and not geldig_email(email):
+            raise Fout(400, "Dit e-mailadres klopt niet")
+        rij = db.uitvoeren("SELECT hash, zout FROM gebruikers WHERE naam_klein = ?", (nk,), haal="een")
+        if not rij or not hmac.compare_digest(hash_wachtwoord(data.get("wachtwoord") or "", rij[1]), rij[0]):
+            raise Fout(401, "Het wachtwoord klopt niet")
+        db.uitvoeren("UPDATE gebruikers SET email = ? WHERE naam_klein = ?", (email, nk))
+        self.stuur_json(200, {"ok": True, "email": email})
+
+    def _zoek_account(self, wie):
+        """Zoekt een account op naam of e-mailadres. Geeft (naam_klein, naam, email) of None."""
+        wie = (wie or "").strip() if isinstance(wie, str) else ""
+        if not wie:
+            return None
+        if "@" in wie:
+            rijen = db.uitvoeren("SELECT naam_klein, naam, email FROM gebruikers WHERE LOWER(email) = ?", (wie.lower(),), haal="alle")
+            return tuple(rijen[0]) if len(rijen) == 1 else None
+        rij = db.uitvoeren("SELECT naam_klein, naam, email FROM gebruikers WHERE naam_klein = ?", (wie.lower(),), haal="een")
+        return tuple(rij) if rij else None
+
+    def herstel_aanvragen(self, data):
+        if not mail_mogelijk():
+            raise Fout(503, "Wachtwoord herstellen via e-mail is nog niet ingesteld op de server")
+        account = self._zoek_account(data.get("wie"))
+        antwoord = {"ok": True}
+        if account and account[2]:
+            nk, naam, email = account
+            with lock:
+                pogingen = [t for t in inlogpogingen.get("herstel:" + nk, []) if nu() - t < 3600]
+                if pogingen and nu() - pogingen[-1] < 60:
+                    raise Fout(429, "Er is net al een code gestuurd. Wacht een minuut en probeer het opnieuw.")
+                if len(pogingen) >= 5:
+                    raise Fout(429, "Te vaak een code aangevraagd. Probeer het over een uur opnieuw.")
+                inlogpogingen["herstel:" + nk] = pogingen + [nu()]
+            code = "%06d" % secrets.randbelow(1000000)
+            zout = nk
+            db.uitvoeren("DELETE FROM herstel WHERE naam_klein = ?", (nk,))
+            db.uitvoeren("INSERT INTO herstel (naam_klein, code_hash, verloopt, pogingen) VALUES (?, ?, ?, 0)",
+                         (nk, hashlib.sha256((zout + code).encode()).hexdigest(), int(nu()) + HERSTEL_GELDIG))
+            tekst = (
+                "Hallo %s,\n\nJe herstelcode voor NVDA Chat is: %s\n\n"
+                "Vul deze code in de add-on in bij Wachtwoord vergeten. De code werkt 15 minuten.\n"
+                "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren.\n\n"
+                "Hello %s,\n\nYour NVDA Chat recovery code is: %s\nIt is valid for 15 minutes.\n"
+            ) % (naam, " ".join(code), naam, " ".join(code))
+            try:
+                verstuur_mail(email, "NVDA Chat: herstelcode %s" % code, tekst)
+            except Exception as e:
+                print("mail versturen mislukt:", e)
+                raise Fout(502, "De e-mail kon niet worden verstuurd. Probeer het later opnieuw.")
+            # Gedeeltelijk e-mailadres teruggeven, zodat je weet waar je moet kijken
+            lokaal, _, domein = email.partition("@")
+            antwoord["email"] = (lokaal[:2] + "***@" + domein) if lokaal else ""
+        elif account:
+            raise Fout(400, "Bij dit account hoort geen e-mailadres. Daardoor kan het wachtwoord niet via e-mail worden hersteld.")
+        else:
+            raise Fout(404, "Er is geen account met deze naam of dit e-mailadres")
+        self.stuur_json(200, antwoord)
+
+    def herstel_bevestigen(self, data):
+        account = self._zoek_account(data.get("wie"))
+        code = "".join(c for c in str(data.get("code") or "") if c.isdigit())
+        nieuw = data.get("nieuw") or ""
+        if not isinstance(nieuw, str) or len(nieuw) < MIN_WACHTWOORD:
+            raise Fout(400, "Het nieuwe wachtwoord moet minstens %d tekens hebben", MIN_WACHTWOORD)
+        if not account:
+            raise Fout(400, "De code klopt niet of is verlopen")
+        nk, naam = account[0], account[1]
+        with lock:
+            rij = db.uitvoeren("SELECT code_hash, verloopt, pogingen FROM herstel WHERE naam_klein = ?", (nk,), haal="een")
+            if not rij or rij[1] < nu() or rij[2] >= HERSTEL_POGINGEN:
+                raise Fout(400, "De code klopt niet of is verlopen")
+            if not hmac.compare_digest(hashlib.sha256((nk + code).encode()).hexdigest(), rij[0]):
+                db.uitvoeren("UPDATE herstel SET pogingen = pogingen + 1 WHERE naam_klein = ?", (nk,))
+                raise Fout(400, "De code klopt niet of is verlopen")
+            db.uitvoeren("DELETE FROM herstel WHERE naam_klein = ?", (nk,))
+            zout = secrets.token_hex(16)
+            db.uitvoeren("UPDATE gebruikers SET hash = ?, zout = ? WHERE naam_klein = ?", (hash_wachtwoord(nieuw, zout), zout, nk))
+            # Overal uitloggen (iemand anders kende misschien het oude wachtwoord)
+            for th in [t for t, n in sessies.items() if n == nk]:
+                del sessies[th]
+            db.uitvoeren("DELETE FROM sessies WHERE naam_klein = ?", (nk,))
+            inlogpogingen.pop(nk, None)
+            token = secrets.token_urlsafe(32)
+            db.uitvoeren("INSERT INTO sessies (token_hash, naam_klein, aangemaakt) VALUES (?, ?, ?)",
+                         (token_hash(token), nk, int(nu())))
+            sessies[token_hash(token)] = nk
+            zie_gebruiker(nk)
+            self.stuur_json(200, {"token": token, "naam": naam, "laatste_id": hoogste_id(), "laatste_ev": ev_teller})
 
     def versturen(self, nk, data):
         tekst = data.get("tekst")
@@ -1030,9 +1195,34 @@ def pak_addon_uit():
             print("add-on uitpakken mislukt:", e)
 
 
+ADDON_URL = os.environ.get(
+    "ADDON_URL", "https://github.com/Waleed22lap/nvda-chat/releases/latest/download/nvdaChat.nvda-addon").strip()
+
+
+def haal_addon_op():
+    """Haalt de nieuwste add-on op van GitHub (releases), zodat /addon/download hem kan geven."""
+    if not ADDON_URL:
+        return
+    for poging in range(3):
+        try:
+            with urllib.request.urlopen(ADDON_URL, timeout=60) as r:
+                data = r.read()
+            if data[:2] == b"PK":
+                tijdelijk = ADDON_BESTAND + ".nieuw"
+                with open(tijdelijk, "wb") as f:
+                    f.write(data)
+                os.replace(tijdelijk, ADDON_BESTAND)
+                print("add-on opgehaald van GitHub (%d bytes)" % len(data))
+                return
+        except Exception as e:
+            print("add-on ophalen mislukt:", e)
+        time.sleep(30)
+
+
 def main():
     global db
     pak_addon_uit()
+    threading.Thread(target=haal_addon_op, daemon=True).start()
     db = Database()
     laad_alles()
     threading.Thread(target=controleer_offline, daemon=True).start()
