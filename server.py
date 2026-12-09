@@ -27,7 +27,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "7"
+VERSIE = "8"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -140,7 +140,8 @@ blokkades = {}      # eigenaar -> set(geblokkeerd)
 groepen = {}        # groep_id -> {"naam", "eigenaar", "leden": set()}
 mijn_groepen = {}   # naam_klein -> set(groep_id)
 
-online = {}         # naam_klein -> laatst gezien (tijd)
+online = {}         # naam_klein -> laatst gezien (tijd): de add-on draait en is verbonden
+zichtbaar = {}      # naam_klein -> True als het chatvenster open is (alleen dan sta je "online")
 gebeurtenissen = {}  # naam_klein -> deque[(ev_id, dict)]
 ev_teller = 0
 laatst_verstuurd = {}
@@ -195,8 +196,21 @@ def token_hash(token):
     return hashlib.sha256((token or "").encode()).hexdigest()
 
 
-def is_online(nk):
+def is_bereikbaar(nk):
+    """De add-on draait: berichten en oproepen komen meteen aan."""
     return nu() - online.get(nk, 0) < ONLINE_TIMEOUT
+
+
+def is_online(nk):
+    """Wat anderen zien: online alleen als het chatvenster open is."""
+    return is_bereikbaar(nk) and zichtbaar.get(nk, False)
+
+
+def zet_zichtbaar(nk, waarde):
+    was = is_online(nk)
+    zichtbaar[nk] = bool(waarde)
+    if is_online(nk) != was:
+        meld_online_status(nk, not was)
 
 
 def geblokkeerd(door, wie):
@@ -220,7 +234,7 @@ def meld_online_status(nk, aan):
 def zie_gebruiker(nk):
     was = is_online(nk)
     online[nk] = nu()
-    if not was:
+    if not was and is_online(nk):
         meld_online_status(nk, True)
 
 
@@ -232,8 +246,11 @@ def controleer_offline():
             grens = nu() - ONLINE_TIMEOUT
             for nk, t in list(online.items()):
                 if t < grens:
+                    was = zichtbaar.get(nk, False)
                     del online[nk]
-                    meld_online_status(nk, False)
+                    zichtbaar.pop(nk, None)
+                    if was:
+                        meld_online_status(nk, False)
             ruim_gesprekken_op()
             ruim_bestanden_op()
         # Oude berichten opruimen (één keer per uur is genoeg)
@@ -258,7 +275,7 @@ def lid_van(nk, aan):
 
 def ontvangers(aan, van_nk):
     if aan == "*":
-        return [n for n in online if n != van_nk]
+        return [n for n in online if n != van_nk and is_bereikbaar(n)]
     if aan.startswith("groep:"):
         g = groepen.get(aan[6:])
         return [n for n in (g["leden"] if g else ()) if n != van_nk]
@@ -570,6 +587,8 @@ class Handler(BaseHTTPRequestHandler):
         eind = nu() + POLL_WACHTTIJD
         with wakker:
             nk = self.ik(params.get("token"))
+            if "zichtbaar" in params:
+                zet_zichtbaar(nk, params.get("zichtbaar") == "1")
             while True:
                 if sessies.get(token_hash(params.get("token"))) != nk:
                     raise Fout(401, "Niet ingelogd")
@@ -686,12 +705,18 @@ class Handler(BaseHTTPRequestHandler):
                     nk = sessies.pop(th, None)
                     db.uitvoeren("DELETE FROM sessies WHERE token_hash = ?", (th,))
                     if nk and not any(v == nk for v in sessies.values()):
+                        was = is_online(nk)
                         online.pop(nk, None)
-                        meld_online_status(nk, False)
+                        zichtbaar.pop(nk, None)
+                        if was:
+                            meld_online_status(nk, False)
                     return self.stuur_json(200, {"ok": True})
                 nk = self.ik(data.get("token"))
                 if pad == "/mij":
                     return self.stuur_json(200, self.overzicht(nk))
+                if pad == "/aanwezig":
+                    zet_zichtbaar(nk, bool(data.get("zichtbaar")))
+                    return self.stuur_json(200, {"ok": True})
                 if pad == "/versturen":
                     return self.versturen(nk, data)
                 if pad == "/wachtwoord":
@@ -787,7 +812,8 @@ class Handler(BaseHTTPRequestHandler):
             raise Fout(429, "Je verstuurt te snel berichten")
         laatst_verstuurd[nk] = nu()
         id_ = bewaar_bericht(nk, aan, "bericht", tekst.strip())
-        self.stuur_json(200, {"ok": True, "id": id_, "online": aan == "*" or aan.startswith("groep:") or is_online(aan)})
+        groep = aan == "*" or aan.startswith("groep:")
+        self.stuur_json(200, {"ok": True, "id": id_, "online": groep or is_online(aan), "bereikbaar": groep or is_bereikbaar(aan)})
 
     def contact(self, nk, data):
         doel = (data.get("naam") or "").strip().lower()
@@ -911,7 +937,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Fout(400, "Kies eerst een persoon om te bellen")
             if geblokkeerd(doel, nk) or geblokkeerd(nk, doel):
                 raise Fout(403, "%s is niet bereikbaar", namen[doel])
-            if not is_online(doel):
+            if not is_bereikbaar(doel):
                 raise Fout(404, "%s is niet online", namen[doel])
             if in_gesprek(nk):
                 raise Fout(409, "Je bent al in gesprek")
