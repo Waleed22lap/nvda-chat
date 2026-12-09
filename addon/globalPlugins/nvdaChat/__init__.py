@@ -83,7 +83,7 @@ def tijd_tekst(t):
 
 
 def inhoud_tekst(b):
-	"""Wat er in een bericht staat, zonder afzender."""
+	"""Wat er in een bericht staat, zonder afzender (in de lijst zonder regeleinden)."""
 	soort = b.get("soort")
 	if soort == "bestand":
 		return _("bestand %(naam)s, %(grootte)s") % {"naam": b.get("tekst", ""), "grootte": grootte_tekst(b.get("grootte", 0))}
@@ -94,8 +94,31 @@ def inhoud_tekst(b):
 	return b.get("tekst", "")
 
 
+MAX_TEKST = 4000
+
+
+def splits_tekst(tekst, maximum=MAX_TEKST):
+	"""Knipt een lange tekst in stukken van hoogstens `maximum` tekens, bij voorkeur bij een alinea of spatie."""
+	delen = []
+	while len(tekst) > maximum:
+		knip = tekst.rfind("\n", 0, maximum)
+		if knip < maximum // 2:
+			knip = tekst.rfind(" ", 0, maximum)
+		if knip < maximum // 2:
+			knip = maximum
+		delen.append(tekst[:knip].strip())
+		tekst = tekst[knip:].strip()
+	if tekst:
+		delen.append(tekst)
+	return [d for d in delen if d]
+
+
 def regel_in_chat(b):
 	"""Eén regel in de berichtenlijst van een chat."""
+	return " ".join(_regel_in_chat(b).split())
+
+
+def _regel_in_chat(b):
 	if b.get("soort") == "info":
 		return "%s. %s" % (inhoud_tekst(b), tijd_tekst(b.get("tijd")))
 	if b.get("eigen"):
@@ -139,15 +162,21 @@ class ChatVenster(wx.Dialog):
 		self.chatlijst = helper.addLabeledControl(_("&Chats"), wx.ListBox, choices=[])
 		self.chatlijst.SetMinSize((500, 160))
 		self.chatlijst.Bind(wx.EVT_LISTBOX, self.bij_chat_gekozen)
-		self.chatlijst.Bind(wx.EVT_KEY_DOWN, self.bij_toets_chatlijst)
 		self.chatlijst.Bind(wx.EVT_CONTEXT_MENU, self.bij_chatmenu)
 		self.lijst = helper.addLabeledControl(_("&Berichten"), wx.ListBox, choices=[])
 		self.lijst.SetMinSize((500, 220))
-		self.lijst.Bind(wx.EVT_KEY_DOWN, self.bij_toets_berichten)
-		self.invoer = helper.addLabeledControl(
-			_("&Jouw bericht (Enter om te versturen)"), wx.TextCtrl, style=wx.TE_PROCESS_ENTER
+		self.lijst.Bind(wx.EVT_CONTEXT_MENU, self.bij_chatmenu)
+		self.lijst.Bind(wx.EVT_LISTBOX, lambda e: self.toon_berichttekst())
+		# Het gekozen bericht als tekst, zodat je met de pijltjes per letter en met Ctrl+pijl per woord kunt lezen.
+		self.berichttekst = helper.addLabeledControl(
+			_("Bericht &inzien (lees met de pijltjes)"), wx.TextCtrl,
+			style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2, size=(500, 70),
 		)
-		self.invoer.Bind(wx.EVT_TEXT_ENTER, self.bij_versturen)
+		# Meerdere regels, zodat geplakte tekst (bijvoorbeeld uit Word) helemaal meekomt.
+		self.invoer = helper.addLabeledControl(
+			_("&Jouw bericht (Enter om te versturen, Shift+Enter voor een nieuwe regel)"), wx.TextCtrl,
+			style=wx.TE_MULTILINE | wx.TE_PROCESS_ENTER, size=(500, 60),
+		)
 		self.invoer.Bind(wx.EVT_TEXT, self.bij_typen)
 
 		knoppen = guiHelper.ButtonHelper(wx.HORIZONTAL)
@@ -166,6 +195,8 @@ class ChatVenster(wx.Dialog):
 		knop(_("&Recente oproepen..."), lambda e: self.plugin.toon_oproepen(self))
 		knop(_("Nieuwe c&hat of contact..."), self.bij_nieuwe_chat)
 		knop(_("Nieuwe &groep..."), self.bij_nieuwe_groep)
+		knop(_("Chat-op&ties (blokkeren, favoriet)..."), self.bij_chatmenu)
+		knop(_("Naar het gesprek (&W)"), lambda e: self.plugin.script_gesprekTonen(None))
 		knop(_("&Sluiten"), lambda e: self.Close(), id=wx.ID_CLOSE)
 		helper.addItem(knoppen)
 
@@ -173,6 +204,8 @@ class ChatVenster(wx.Dialog):
 		self.SetSizer(hoofd)
 		hoofd.Fit(self)
 		self.SetEscapeId(wx.ID_CLOSE)
+		# Enter in een lijst komt in een dialoogvenster niet bij de lijst aan; daarom hier opvangen.
+		self.Bind(wx.EVT_CHAR_HOOK, self.bij_toets)
 		self.Bind(wx.EVT_CLOSE, self.bij_sluiten)
 		self.Bind(wx.EVT_ACTIVATE, self.bij_activeren)
 		self.opname_timer = wx.Timer(self)
@@ -222,10 +255,27 @@ class ChatVenster(wx.Dialog):
 		if 0 <= sel < len(self.sleutels):
 			self.kies_chat(self.sleutels[sel])
 
-	def bij_toets_chatlijst(self, event):
-		if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-			self.invoer.SetFocus()
+	def bij_toets(self, event):
+		toets = event.GetKeyCode()
+		focus = self.FindFocus()
+		if toets in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and focus is self.invoer:
+			if event.ShiftDown():
+				self.invoer.WriteText("\n")
+			elif not event.HasAnyModifiers():
+				self.bij_versturen(None)
+			else:
+				event.Skip()
 			return
+		if toets == ord("V") and event.ControlDown() and not event.AltDown() and focus is self.invoer:
+			if self.plak():
+				return
+		if toets in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not event.HasAnyModifiers():
+			if focus is self.lijst:
+				self.bij_enter_bericht()
+				return
+			if focus is self.chatlijst:
+				self.invoer.SetFocus()
+				return
 		event.Skip()
 
 	def kies_chat(self, sleutel):
@@ -242,6 +292,23 @@ class ChatVenster(wx.Dialog):
 			self.lijst.Append(regel_in_chat(b), b)
 		if self.lijst.GetCount():
 			self.lijst.SetSelection(self.lijst.GetCount() - 1)
+		self.toon_berichttekst()
+
+	def toon_berichttekst(self):
+		"""Zet het gekozen bericht in het tekstvak Bericht inzien."""
+		sel = self.lijst.GetSelection()
+		b = self.lijst.GetClientData(sel) if sel != wx.NOT_FOUND else None
+		if not b:
+			self.berichttekst.SetValue("")
+			return
+		if b.get("soort") == "info":
+			kop = ""
+		elif b.get("eigen"):
+			kop = _("Ik") + ", " + tijd_tekst(b.get("tijd")) + ":\n"
+		else:
+			kop = b.get("van", "") + ", " + tijd_tekst(b.get("tijd")) + ":\n"
+		self.berichttekst.SetValue(kop + inhoud_tekst(b))
+		self.berichttekst.SetInsertionPoint(len(kop))
 
 	def ververs_berichten(self):
 		"""Werkt de status (ontvangen, gelezen) bij zonder de selectie te verplaatsen."""
@@ -252,11 +319,8 @@ class ChatVenster(wx.Dialog):
 				if self.lijst.GetString(i) != tekst:
 					self.lijst.SetString(i, tekst)
 
-	def bij_toets_berichten(self, event):
-		"""Enter op een bericht: spraakbericht afspelen of pauzeren, bestand opslaan."""
-		if event.GetKeyCode() not in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-			event.Skip()
-			return
+	def bij_enter_bericht(self):
+		"""Enter op een bericht: spraakbericht afspelen of pauzeren, bestand openen."""
 		sel = self.lijst.GetSelection()
 		b = self.lijst.GetClientData(sel) if sel != wx.NOT_FOUND else None
 		if not b:
@@ -264,10 +328,7 @@ class ChatVenster(wx.Dialog):
 		if b.get("soort") == "spraak":
 			self.plugin.spraak_wissel(b)
 		elif b.get("soort") == "bestand":
-			if b.get("eigen"):
-				ui.message(_("Dit bestand heb je zelf verstuurd"))
-			else:
-				self.plugin.bestand_opslaan(b)
+			self.plugin.bestand_openen(b)
 		else:
 			self.invoer.SetFocus()
 
@@ -275,8 +336,9 @@ class ChatVenster(wx.Dialog):
 		if sleutel != self.huidige:
 			return
 		self.lijst.Append(regel_in_chat(b), b)
-		if self.FindFocus() is not self.lijst:
+		if self.FindFocus() not in (self.lijst, self.berichttekst):
 			self.lijst.SetSelection(self.lijst.GetCount() - 1)
+			self.toon_berichttekst()
 
 	def bij_activeren(self, event):
 		if event.GetActive() and self.huidige:
@@ -288,10 +350,13 @@ class ChatVenster(wx.Dialog):
 
 	# ---- chatmenu (toepassingstoets of Shift+F10 op de chatlijst) ----
 	def bij_chatmenu(self, event):
+		sleutel = self.huidige
 		sel = self.chatlijst.GetSelection()
-		if not 0 <= sel < len(self.sleutels):
+		if self.FindFocus() is self.chatlijst and 0 <= sel < len(self.sleutels):
+			sleutel = self.sleutels[sel]
+		if not sleutel:
+			ui.message(_("Kies eerst een chat"))
 			return
-		sleutel = self.sleutels[sel]
 		menu = wx.Menu()
 		p = self.plugin
 		soort = chat_soort(sleutel)
@@ -324,7 +389,7 @@ class ChatVenster(wx.Dialog):
 			item(_("Groep hernoemen..."), lambda: p.groep_hernoemen(gid, self))
 			item(_("Groep verlaten..."), lambda: p.groep_verlaten(gid, self))
 		item(_("Geschiedenis van deze chat wissen..."), lambda: p.wis_chat(sleutel, self))
-		self.chatlijst.PopupMenu(menu)
+		self.PopupMenu(menu)
 		menu.Destroy()
 
 	# ---- versturen ----
@@ -337,6 +402,24 @@ class ChatVenster(wx.Dialog):
 			self._laatst_getypt = nu
 			self.plugin.meld_typen(self.huidige)
 
+	def plak(self):
+		"""Plakt tekst van het klembord (ook uit Word) als gewone tekst."""
+		tekst = None
+		if wx.TheClipboard.Open():
+			try:
+				data = wx.TextDataObject()
+				if wx.TheClipboard.GetData(data):
+					tekst = data.GetText()
+			finally:
+				wx.TheClipboard.Close()
+		if not tekst:
+			return False
+		tekst = tekst.replace("\r\n", "\n").replace("\r", "\n").replace("\x0b", "\n").replace("\x07", "")
+		self.invoer.WriteText(tekst.rstrip("\n") if tekst.endswith("\n") and "\n" not in tekst[:-1] else tekst)
+		regels = tekst.count("\n") + 1
+		ui.message(_("%d tekens geplakt") % len(tekst) if regels == 1 else _("%(tekens)d tekens en %(regels)d regels geplakt") % {"tekens": len(tekst), "regels": regels})
+		return True
+
 	def bij_versturen(self, event):
 		tekst = self.invoer.GetValue().strip()
 		if not self.huidige:
@@ -347,7 +430,11 @@ class ChatVenster(wx.Dialog):
 			return
 		self.invoer.Clear()
 		self._laatst_getypt = 0
-		self.plugin.versturen(tekst, self.huidige)
+		delen = splits_tekst(tekst)
+		if len(delen) > 1:
+			ui.message(_("Lange tekst: wordt in %d berichten verstuurd") % len(delen))
+		for deel in delen:
+			self.plugin.versturen(deel, self.huidige)
 
 	def bij_bestand_versturen(self, event):
 		if not self.huidige:
@@ -1397,7 +1484,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				res = v.bestand_versturen(pad, chat, bij_voortgang=lambda p: wx.CallAfter(ui.message, _("%d procent verstuurd") % p))
 				wx.CallAfter(self._eigen, chat, {
 					"id": res.get("id"), "soort": "bestand", "tekst": naam, "grootte": os.path.getsize(pad),
-					"bestand_id": res.get("bestand_id"),
+					"bestand_id": res.get("bestand_id"), "lokaal_pad": pad,
 				}, _("Bestand verstuurd: %s") % naam)
 			except ServerFout as e:
 				wx.CallAfter(ui.message, _("Bestand niet verstuurd: %s") % e.melding)
@@ -1441,6 +1528,63 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				wx.CallAfter(ui.message, _("Niet opgeslagen: geen verbinding met de server"))
 
 		threading.Thread(target=werk, daemon=True).start()
+
+	def bestand_openen(self, b):
+		"""Enter op een bestand: openen. Nog niet gedownload? Dan eerst downloaden naar Downloads, NVDA Chat."""
+		naam = os.path.basename(b.get("tekst") or "bestand")
+		pad = b.get("lokaal_pad")
+		if pad and os.path.exists(pad):
+			self._open_bestand(pad, b)
+			return
+		v = self.verbinding
+		if not v or not b.get("bestand_id"):
+			ui.message(_("Je bent niet verbonden met de server"))
+			return
+		if is_gevaarlijk(naam) and gui.messageBox(
+			_("Let op: %(naam)s is een programma of script. Zo'n bestand kan een virus bevatten. "
+			  "Wil je het toch downloaden en openen? Doe dit alleen als je %(van)s echt vertrouwt.") % {"naam": naam, "van": b.get("van", "")},
+			_("Bestand openen"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self.venster or gui.mainFrame,
+		) != wx.YES:
+			return
+		map_ = os.path.join(os.path.expanduser("~"), "Downloads", "NVDA Chat")
+		os.makedirs(map_, exist_ok=True)
+		basis, ext = os.path.splitext(naam)
+		doel = os.path.join(map_, naam)
+		teller = 2
+		while os.path.exists(doel):
+			doel = os.path.join(map_, "%s (%d)%s" % (basis, teller, ext))
+			teller += 1
+		ui.message(_("Bezig met downloaden van %s") % naam)
+
+		def werk():
+			try:
+				v.bestand_downloaden(b["bestand_id"], doel, bij_voortgang=lambda p: wx.CallAfter(ui.message, _("%d procent gedownload") % p))
+				wx.CallAfter(self._gedownload, b, doel)
+			except ServerFout as e:
+				wx.CallAfter(ui.message, _("Niet gedownload: %s") % e.melding)
+			except OSError:
+				wx.CallAfter(ui.message, _("Niet gedownload: geen verbinding met de server"))
+
+		threading.Thread(target=werk, daemon=True).start()
+
+	def _gedownload(self, b, doel):
+		b["lokaal_pad"] = doel
+		if self.opslag:
+			self.opslag._gewijzigd = True
+		self._open_bestand(doel, b, gevraagd=True)
+
+	def _open_bestand(self, pad, b, gevraagd=False):
+		naam = os.path.basename(pad)
+		if not gevraagd and not b.get("eigen") and is_gevaarlijk(naam) and gui.messageBox(
+			_("Let op: %s is een programma of script. Wil je het openen?") % naam,
+			_("Bestand openen"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self.venster or gui.mainFrame,
+		) != wx.YES:
+			return
+		try:
+			os.startfile(pad)
+			ui.message(_("%s wordt geopend") % naam)
+		except OSError:
+			ui.message(_("Dit bestand kan niet worden geopend. Het staat in Downloads, map NVDA Chat."))
 
 	def _na_opslaan(self, doel):
 		if gui.messageBox(
@@ -1811,9 +1955,18 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not conf()["token"]:
 			wx.CallAfter(self._inloggen_popup)
 			return
+		gesprek = self.gesprek if self.gesprek and not self.gesprek.klaar else None
+		# Tijdens een gesprek wisselt NVDA+Shift+M tussen het chatvenster en het gespreksvenster.
+		if gesprek and self.venster and self.venster.IsActive():
+			wx.CallAfter(gesprek.toon)
+			return
 		if self.venster:
+			gui.mainFrame.prePopup()
 			self.venster.Raise()
+			gui.mainFrame.postPopup()
 			self.venster.chatlijst.SetFocus()
+			if gesprek:
+				ui.message(_("Chatvenster. Je bent nog in gesprek: druk nog eens op NVDA+Shift+M om terug te gaan naar het gesprek."))
 			return
 
 		def open_venster():
@@ -1822,6 +1975,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.venster.Show()
 			gui.mainFrame.postPopup()
 			self.zet_aanwezig(True)
+			if gesprek:
+				ui.message(_("Je bent nog in gesprek: druk nog eens op NVDA+Shift+M om terug te gaan naar het gesprek."))
 
 		wx.CallAfter(open_venster)
 

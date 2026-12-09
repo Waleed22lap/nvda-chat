@@ -28,7 +28,12 @@ class GesprekVenster(wx.Dialog):
 	"""Eén gesprek. richting: 'uit' (jij belt) of 'in' (je wordt gebeld)."""
 
 	def __init__(self, plugin, ander, richting, gesprek_id=None):
-		super().__init__(gui.mainFrame, title=_("Gesprek met %s") % ander)
+		# Een los venster (met eigen knop in de taakbalk en in Alt+Tab), dat open blijft zolang het gesprek duurt,
+		# ook als je naar het chatvenster of een ander programma gaat.
+		super().__init__(
+			None, title=_("Gesprek met %s") % ander,
+			style=wx.DEFAULT_DIALOG_STYLE | wx.DIALOG_NO_PARENT | wx.MINIMIZE_BOX,
+		)
 		self.plugin = plugin
 		self.verbinding = plugin.verbinding
 		self.ander = ander
@@ -49,6 +54,8 @@ class GesprekVenster(wx.Dialog):
 		self._spraak_hooks = False
 		self.mic_rate = 0
 		self.versterker = None
+		self.deler = None
+		self.ander_deelt = False
 		self.hoog = config.conf["nvdaChat"]["belkwaliteit"] == "hoog"
 
 		hoofd = wx.BoxSizer(wx.VERTICAL)
@@ -63,6 +70,8 @@ class GesprekVenster(wx.Dialog):
 		self.knop_weigeren.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
 		self.knop_dempen = knoppen.addButton(self, label=_("Microfoon &dempen"))
 		self.knop_dempen.Bind(wx.EVT_BUTTON, self.bij_dempen)
+		self.knop_delen = knoppen.addButton(self, label=_("&Geluid van je computer delen"))
+		self.knop_delen.Bind(wx.EVT_BUTTON, self.bij_delen)
 		self.knop_ophangen = knoppen.addButton(self, label=_("Op&hangen"))
 		self.knop_ophangen.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
 		helper.addItem(knoppen)
@@ -95,6 +104,10 @@ class GesprekVenster(wx.Dialog):
 				tekst += " " + _("Je microfoon is gedempt.")
 			if self.ander_gedempt:
 				tekst += " " + _("%s heeft de microfoon gedempt.") % self.ander
+			if self.deler:
+				tekst += " " + _("Je deelt het geluid van je computer.")
+			if self.ander_deelt:
+				tekst += " " + _("%s deelt het geluid van de computer.") % self.ander
 			if self.echo_soort:
 				tekst += " " + self.echo_soort
 		else:
@@ -104,6 +117,8 @@ class GesprekVenster(wx.Dialog):
 		self.knop_opnemen.Show(inkomend)
 		self.knop_weigeren.Show(inkomend)
 		self.knop_dempen.Show(self.status == "actief")
+		self.knop_delen.Show(self.status == "actief")
+		self.knop_delen.SetLabel(_("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"))
 		self.knop_ophangen.Show(self.status in ("bellen", "belt", "verbinden", "actief"))
 		self.knop_dempen.SetLabel(_("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"))
 		self.Layout()
@@ -112,7 +127,10 @@ class GesprekVenster(wx.Dialog):
 	def toon(self, melden=False):
 		if self.klaar:
 			return
-		self.CentreOnScreen()
+		if self.IsIconized():
+			self.Iconize(False)
+		if not self.IsShown():
+			self.CentreOnScreen()
 		gui.mainFrame.prePopup()
 		self.Show()
 		self.Raise()
@@ -301,6 +319,19 @@ class GesprekVenster(wx.Dialog):
 		if self.mic_rate and self.mic_rate != audio.RATE:
 			pcm = herbemonster(pcm, self.mic_rate, audio.RATE)
 		onderdrukker = self.onderdrukker
+		deler = self.deler
+		if deler:
+			# Geluid delen: stem (als die aan staat) en computergeluid samen versturen
+			from .deelgeluid import meng
+			stem_aan = not self.gedempt and not (onderdrukker and not onderdrukker.mag_versturen(pcm))
+			if stem_aan and self.versterker:
+				pcm = self.versterker.verwerk(pcm)
+			elif not stem_aan:
+				pcm = bytes(len(pcm))
+			pcm = meng(pcm, deler.lees(len(pcm) // 2))
+			self.laatste_ping = time.time()
+			self._verstuur(ws, pcm)
+			return
 		if self.gedempt or (onderdrukker and not onderdrukker.mag_versturen(pcm)):
 			nu = time.time()
 			if nu - self.laatste_ping > 5:
@@ -311,6 +342,11 @@ class GesprekVenster(wx.Dialog):
 		# Studio-bewerking: ruis weg, gelijkmatig en luid.
 		if self.versterker:
 			pcm = self.versterker.verwerk(pcm)
+		self._verstuur(ws, pcm)
+
+	def _verstuur(self, ws, pcm):
+		from . import audio
+		from .klank import herbemonster
 		if self.hoog:
 			ws.stuur_data(b"\x02" + pcm)
 		else:
@@ -357,7 +393,13 @@ class GesprekVenster(wx.Dialog):
 
 	def _signaal(self, tekst):
 		"""Klein tekstsignaal van de ander tijdens het gesprek."""
-		if tekst == "gedempt" and not self.ander_gedempt:
+		if tekst == "delen_aan" and not self.ander_deelt:
+			self.ander_deelt = True
+			ui.message(_("%s deelt nu het geluid van de computer. Je hoort mee.") % self.ander)
+		elif tekst == "delen_uit" and self.ander_deelt:
+			self.ander_deelt = False
+			ui.message(_("%s deelt het geluid niet meer") % self.ander)
+		elif tekst == "gedempt" and not self.ander_gedempt:
 			self.ander_gedempt = True
 			ui.message(_("%s heeft de microfoon gedempt.") % self.ander)
 		elif tekst == "microfoon_aan" and self.ander_gedempt:
@@ -378,6 +420,49 @@ class GesprekVenster(wx.Dialog):
 		ui.message(_("Microfoon gedempt") if self.gedempt else _("Microfoon staat aan"))
 		self.toon_status()
 
+	def bij_delen(self, event):
+		ws = self.ws
+		if self.deler:
+			deler, self.deler = self.deler, None
+			threading.Thread(target=deler.stop, daemon=True).start()
+			if ws and ws.open:
+				ws.stuur_tekst("delen_uit")
+			ui.message(_("Je deelt het geluid niet meer"))
+			self.toon_status()
+			return
+		ui.message(_("Geluid delen wordt gestart..."))
+		self.knop_delen.Disable()
+
+		def werk():
+			try:
+				from .deelgeluid import Systeemgeluid
+				deler = Systeemgeluid()
+				deler.start()
+				wx.CallAfter(self._delen_gestart, deler)
+			except Exception:
+				log.debugWarning("NVDA Chat: geluid delen lukt niet", exc_info=True)
+				wx.CallAfter(self._delen_mislukt)
+
+		threading.Thread(target=werk, daemon=True).start()
+
+	def _delen_gestart(self, deler):
+		self.knop_delen.Enable()
+		if self.klaar or self.status != "actief":
+			deler.stop()
+			return
+		self.deler = deler
+		ws = self.ws
+		if ws and ws.open:
+			ws.stuur_tekst("delen_aan")
+		ui.message(_("Je deelt nu het geluid van je computer met %(naam)s. Muziek of video die je afspeelt, hoort %(naam)s ook. "
+		             "De spraak van NVDA en de stem van %(naam)s worden niet gedeeld.") % {"naam": self.ander})
+		self.toon_status()
+		self.knop_delen.SetFocus()
+
+	def _delen_mislukt(self):
+		self.knop_delen.Enable()
+		ui.message(_("Geluid delen lukt niet op deze computer. Hiervoor is Windows 11 nodig."))
+
 	def ophangen(self, melding=None):
 		if self.klaar:
 			return
@@ -395,9 +480,9 @@ class GesprekVenster(wx.Dialog):
 			pass
 
 	def _stop_geluid(self):
-		mic, sp, ws = self.mic, self.speaker, self.ws
-		self.mic = self.speaker = self.ws = None
-		for ding in (mic, sp):
+		mic, sp, ws, deler = self.mic, self.speaker, self.ws, self.deler
+		self.mic = self.speaker = self.ws = self.deler = None
+		for ding in (mic, sp, deler):
 			if ding:
 				try:
 					ding.stop()
