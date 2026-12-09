@@ -1597,6 +1597,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				if nk in self.online:
 					self._offline_sinds[nk] = time.time()
 				self.online.discard(nk)
+				self.niet_storen.discard(nk)
+			if self.venster:
+				self.venster.vul_chats()
+		elif soort == "niet_storen":
+			# Iemand zet niet storen aan of uit: de status in de lijst meteen bijwerken
+			nk = (e.get("naam") or "").lower()
+			if e.get("aan"):
+				self.niet_storen.add(nk)
+			else:
+				self.niet_storen.discard(nk)
 			if self.venster:
 				self.venster.vul_chats()
 		elif soort == "groepen_gewijzigd":
