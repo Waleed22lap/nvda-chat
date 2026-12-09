@@ -164,6 +164,7 @@ groepen = {}        # groep_id -> {"naam", "eigenaar", "leden": set()}
 mijn_groepen = {}   # naam_klein -> set(groep_id)
 
 online = {}         # naam_klein -> laatst gezien (tijd): de add-on draait en is verbonden
+niet_storen = set()  # mensen die "niet storen" aan hebben (naam_klein)
 zichtbaar = {}      # naam_klein -> True als het chatvenster open is (alleen dan sta je "online")
 gebeurtenissen = {}  # naam_klein -> deque[(ev_id, dict)]
 ev_teller = 0
@@ -234,6 +235,17 @@ def zet_zichtbaar(nk, waarde):
     zichtbaar[nk] = bool(waarde)
     if is_online(nk) != was:
         meld_online_status(nk, not was)
+
+
+def zet_niet_storen(nk, aan):
+    """Niet storen aan of uit. Iedereen die online is, krijgt het meteen te horen (voor de status in de lijst)."""
+    aan = bool(aan)
+    if (nk in niet_storen) == aan:
+        return
+    (niet_storen.add if aan else niet_storen.discard)(nk)
+    for ander in list(online):
+        if ander != nk and is_bereikbaar(ander) and not geblokkeerd(nk, ander):
+            stuur_gebeurtenis(ander, {"soort": "niet_storen", "naam": namen.get(nk, nk), "aan": aan})
 
 
 def geblokkeerd(door, wie):
@@ -459,7 +471,6 @@ def beeindig_gesprek(gid, door=None, gebeurtenis="beeindigd"):
         v.sluit()
 
 
-niet_storen = set()  # mensen die "niet storen" aan hebben (naam_klein)
 BEL_DUUR = 30  # seconden: zo lang gaat een oproep over (bij beller en ontvanger)
 
 
@@ -651,7 +662,7 @@ class Handler(BaseHTTPRequestHandler):
             if "zichtbaar" in params:
                 zet_zichtbaar(nk, params.get("zichtbaar") == "1")
             if "ns" in params:
-                (niet_storen.add if params.get("ns") == "1" else niet_storen.discard)(nk)
+                zet_niet_storen(nk, params.get("ns") == "1")
             while True:
                 if sessies.get(token_hash(params.get("token"))) != nk:
                     raise Fout(401, "Niet ingelogd")
@@ -793,7 +804,7 @@ class Handler(BaseHTTPRequestHandler):
                 if pad == "/aanwezig":
                     zet_zichtbaar(nk, bool(data.get("zichtbaar")))
                     if "niet_storen" in data:
-                        (niet_storen.add if data.get("niet_storen") else niet_storen.discard)(nk)
+                        zet_niet_storen(nk, data.get("niet_storen"))
                     return self.stuur_json(200, {"ok": True})
                 if pad == "/versturen":
                     return self.versturen(nk, data)
