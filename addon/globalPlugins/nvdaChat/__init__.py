@@ -89,6 +89,8 @@ def inhoud_tekst(b):
 		return _("bestand %(naam)s, %(grootte)s") % {"naam": b.get("tekst", ""), "grootte": grootte_tekst(b.get("grootte", 0))}
 	if soort == "spraak":
 		return _("spraakbericht van %s") % seconden_tekst(b.get("duur", 0))
+	if soort == "oproep":
+		return oproep_kort(b)
 	if soort == "info" and b.get("sjabloon"):
 		return vertaal_server(b["sjabloon"], b.get("args"), b.get("tekst", ""))
 	return b.get("tekst", "")
@@ -118,7 +120,23 @@ def regel_in_chat(b):
 	return " ".join(_regel_in_chat(b).split())
 
 
+def oproep_kort(b):
+	"""Tekst voor een oproep in de chat, bijvoorbeeld 'Gemist gesprek' of 'Uitgaand gesprek, 2:05'."""
+	soorten = {
+		("in", "gesprek"): _("Inkomend gesprek"), ("uit", "gesprek"): _("Uitgaand gesprek"),
+		("in", "gemist"): _("Gemist gesprek"), ("in", "geweigerd"): _("Gesprek geweigerd"),
+		("uit", "niet_opgenomen"): _("Gebeld, niet opgenomen"), ("uit", "gemist"): _("Gebeld, niet opgenomen"),
+		("uit", "geweigerd"): _("Gebeld, geweigerd door de ander"),
+	}
+	tekst = soorten.get((b.get("richting"), b.get("oproep")), _("Oproep"))
+	if b.get("duur"):
+		tekst += ", %d:%02d" % (b["duur"] // 60, b["duur"] % 60)
+	return tekst
+
+
 def _regel_in_chat(b):
+	if b.get("soort") == "oproep":
+		return "%s, %s. %s" % (inhoud_tekst(b), tijd_tekst(b.get("tijd")), _("Enter om te bellen"))
 	if b.get("soort") == "info":
 		return "%s. %s" % (inhoud_tekst(b), tijd_tekst(b.get("tijd")))
 	if b.get("eigen"):
@@ -196,7 +214,7 @@ class ChatVenster(wx.Dialog):
 		knop(_("Nieuwe c&hat of contact..."), self.bij_nieuwe_chat)
 		knop(_("Nieuwe &groep..."), self.bij_nieuwe_groep)
 		knop(_("Chat-op&ties (blokkeren, favoriet)..."), self.bij_chatmenu)
-		knop(_("Naar het gesprek (&W)"), lambda e: self.plugin.script_gesprekTonen(None))
+		self.knop_gesprek = knop(_("Naar het gesprek (&W)"), lambda e: self.plugin.script_gesprekTonen(None))
 		knop(_("&Sluiten"), lambda e: self.Close(), id=wx.ID_CLOSE)
 		helper.addItem(knoppen)
 
@@ -214,6 +232,7 @@ class ChatVenster(wx.Dialog):
 		self.Bind(wx.EVT_TIMER, lambda e: self.plugin.ververs_overzicht(), self.ververs_timer)
 		self.ververs_timer.Start(60000)
 
+		self.werk_gesprekknop_bij()
 		self.vul_chats()
 		if self.sleutels:
 			start = 0
@@ -254,6 +273,14 @@ class ChatVenster(wx.Dialog):
 		sel = self.chatlijst.GetSelection()
 		if 0 <= sel < len(self.sleutels):
 			self.kies_chat(self.sleutels[sel])
+
+	def werk_gesprekknop_bij(self):
+		"""De knop 'Naar het gesprek' is er alleen als er echt een gesprek bezig is."""
+		g = self.plugin.gesprek
+		bezig = bool(g and not g.klaar)
+		if self.knop_gesprek.IsShown() != bezig:
+			self.knop_gesprek.Show(bezig)
+			self.Layout()
 
 	def bij_toets(self, event):
 		toets = event.GetKeyCode()
@@ -329,6 +356,8 @@ class ChatVenster(wx.Dialog):
 			self.plugin.spraak_wissel(b)
 		elif b.get("soort") == "bestand":
 			self.plugin.bestand_openen(b)
+		elif b.get("soort") == "oproep" and b.get("naam"):
+			self.plugin.bel(b["naam"])
 		else:
 			self.invoer.SetFocus()
 
@@ -1802,6 +1831,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.gesprek = GesprekVenster(self, naam, "uit")
 		self.gesprek.toon()
 		self.gesprek.start_uitgaand()
+		if self.venster:
+			self.venster.werk_gesprekknop_bij()
 
 	def inkomend_gesprek(self, van, gesprek_id):
 		if self.gesprek or not gesprek_id:
@@ -1810,6 +1841,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.gesprek = GesprekVenster(self, van, "in", gesprek_id)
 		self.gesprek.meld_overgaan()
 		self.gesprek.toon()
+		if self.venster:
+			self.venster.werk_gesprekknop_bij()
 		ui.message(_("%s belt je. Druk op Enter om op te nemen, of Escape om te weigeren.") % van)
 
 	def _oproepen_pad(self):
@@ -1847,11 +1880,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.gesprek = None
 		if self.opslag:
 			sleutel = venster.ander.lower()
-			self.opslag.voeg_toe(sleutel, {"soort": "info", "tekst": melding, "tijd": int(time.time())}, venster.ander)
-			if self.venster:
-				self.venster.vul_chats()
-				if self.venster.huidige == sleutel:
-					self.venster.vul_berichten()
+			gemist = venster.richting == "in" and soort in ("gemist", "niet_opgenomen")
+			self.opslag.voeg_toe(sleutel, {
+				"soort": "oproep", "richting": venster.richting, "oproep": soort, "duur": duur,
+				"naam": venster.ander, "tijd": int(time.time()),
+			}, venster.ander, ongelezen=gemist and not (self.venster and self.venster.is_open(sleutel)))
+		if self.venster:
+			self.venster.werk_gesprekknop_bij()
+			self.venster.vul_chats()
+			if self.opslag and self.venster.huidige == venster.ander.lower():
+				self.venster.vul_berichten()
 
 	# ---------------------------------------------------------------- spraakstand tijdens opname
 	def spraak_naar_piepjes(self):
