@@ -229,6 +229,8 @@ class GroepsgesprekVenster(GesprekVenster):
 			pcm = herbemonster(audio.uitpakken(rest), audio.ZUINIG_RATE, audio.RATE)
 		else:
 			return
+		if self.deler and self.nummers.get(nummer) not in self.delen_door:
+			self._let_op_stem_ander(pcm)
 		sp.speel(pcm, nummer)
 
 	def _signaal(self, tekst):

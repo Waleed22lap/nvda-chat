@@ -439,13 +439,15 @@ class GesprekVenster(wx.Dialog):
 		deler = self.deler
 		if deler:
 			# Geluid delen: stem (als die aan staat) en computergeluid samen versturen
-			from .deelgeluid import meng
+			from .deelgeluid import VOLUME, meng
 			stem_aan = not self.gedempt and not (onderdrukker and not onderdrukker.mag_versturen(pcm))
+			eigen_stem = False
 			if stem_aan and self.versterker:
 				pcm = self.versterker.verwerk(pcm)
+				eigen_stem = self.versterker.open
 			elif not stem_aan:
 				pcm = bytes(len(pcm))
-			pcm = meng(pcm, deler.lees(len(pcm) // 2))
+			pcm = meng(pcm, deler.lees(len(pcm) // 2), VOLUME * self._duck_volume(eigen_stem))
 			self.laatste_ping = time.time()
 			self._verstuur(ws, pcm)
 			return
@@ -506,7 +508,33 @@ class GesprekVenster(wx.Dialog):
 		else:
 			# Oude versie van de add-on (mu-law zonder kopje)
 			pcm = herbemonster(audio.uitpakken(data), audio.ZUINIG_RATE, audio.RATE)
+		if self.deler and not self.ander_deelt:
+			self._let_op_stem_ander(pcm)
 		sp.speel(pcm)
+
+	# ---- muziek zachter zodra iemand praat (zoals bij de radio) ----
+	DUCK_LAAG = 0.25      # zo zacht wordt de muziek als er gepraat wordt
+	STEM_DREMPEL = 700.0  # boven dit niveau telt binnenkomend geluid als praten
+
+	def _let_op_stem_ander(self, pcm):
+		from array import array
+		from .klank import _rms
+		a = array("h")
+		a.frombytes(pcm[: len(pcm) // 2 * 2])
+		if _rms(a) > self.STEM_DREMPEL:
+			self._ander_praat_tot = time.time() + 0.7
+
+	def _duck_volume(self, eigen_stem):
+		"""Volume van de gedeelde muziek: zacht als jij of de ander praat, daarna rustig weer omhoog."""
+		praten = eigen_stem or time.time() < getattr(self, "_ander_praat_tot", 0)
+		doel = self.DUCK_LAAG if praten else 1.0
+		nu_ = getattr(self, "_duck", 1.0)
+		if doel < nu_:
+			nu_ = max(doel, nu_ - 0.35)   # snel zachter
+		else:
+			nu_ = min(doel, nu_ + 0.06)   # langzaam (ongeveer een halve seconde) weer harder
+		self._duck = nu_
+		return nu_
 
 	def _signaal(self, tekst):
 		"""Klein tekstsignaal van de ander tijdens het gesprek."""
