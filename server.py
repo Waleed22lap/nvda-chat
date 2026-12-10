@@ -1,4 +1,4 @@
-"""NVDA Chat - server (versie 9).
+"""Patron Chat (vroeger NVDA Chat) - server (versie 11).
 
 Berichten, bestanden, spraakberichten en spraakgesprekken tussen NVDA-gebruikers.
 - Accounts met wachtwoord (veilig opgeslagen met PBKDF2)
@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "10"
+VERSIE = "11"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -54,7 +54,7 @@ HERSTEL_POGINGEN = 5
 # Brevo: zet BREVO_API_KEY en MAIL_AFZENDER (een e-mailadres dat in Brevo is bevestigd).
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 MAIL_AFZENDER = os.environ.get("MAIL_AFZENDER", "").strip()
-MAIL_NAAM = os.environ.get("MAIL_NAAM", "NVDA Chat").strip()
+MAIL_NAAM = os.environ.get("MAIL_NAAM", "Patron Chat").strip()
 EMAIL_PATROON = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 lock = threading.RLock()
@@ -298,6 +298,11 @@ def controleer_offline():
                 print("opruimen mislukt:", e)
 
 
+def apparaat(waarde):
+    """Van welk apparaat komt iets in 'Mijn apparaten': de telefoon (webpagina) of de laptop (add-on)."""
+    return "telefoon" if waarde == "telefoon" else "laptop"
+
+
 def lid_van(nk, aan):
     """Mag nk berichten zien die naar 'aan' gaan?"""
     if aan == "*":
@@ -305,6 +310,8 @@ def lid_van(nk, aan):
     if aan.startswith("groep:"):
         g = groepen.get(aan[6:])
         return bool(g and nk in g["leden"])
+    if aan.startswith("apparaten:"):
+        return aan == "apparaten:" + nk
     return aan == nk
 
 
@@ -334,12 +341,12 @@ def info_bericht(van_nk, aan, sjabloon, *args):
 
 
 def berichten_voor(nk, sinds, limiet=300):
-    plekken = ["*", nk] + ["groep:" + g for g in mijn_groepen.get(nk, ())]
+    plekken = ["*", nk, "apparaten:" + nk] + ["groep:" + g for g in mijn_groepen.get(nk, ())]
     sql = "SELECT id, van, van_klein, aan, soort, tekst, extra, tijd FROM berichten WHERE id > ? AND aan IN (%s) ORDER BY id LIMIT %d" % (
         ", ".join("?" * len(plekken)), limiet)
     uit = []
     for id_, van, van_nk, aan, soort, tekst, extra, tijd in db.uitvoeren(sql, [sinds] + plekken, haal="alle"):
-        if van_nk == nk or geblokkeerd(nk, van_nk):
+        if (van_nk == nk and not aan.startswith("apparaten:")) or geblokkeerd(nk, van_nk):
             continue
         b = {"id": id_, "van": van, "aan": aan, "soort": soort, "tekst": tekst, "tijd": tijd}
         b.update(json.loads(extra or "{}"))
@@ -572,6 +579,8 @@ class Handler(BaseHTTPRequestHandler):
         aan = aan.strip()
         if aan == "*":
             return "*"
+        if aan.lower() in ("apparaten", "apparaten:" + nk):
+            return "apparaten:" + nk  # naar je eigen telefoon of laptop
         if aan.startswith("groep:"):
             if not lid_van(nk, aan):
                 raise Fout(403, "Je bent geen lid van deze groep")
@@ -594,8 +603,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/audio":
                 return self.audio_websocket(params)
-            if url.path in ("/", "/gezond"):
-                return self.stuur_json(200, {"ok": True, "dienst": "NVDA Chat", "versie": VERSIE, "database": "postgres" if db.pg else "sqlite"})
+            if url.path == "/gezond":
+                return self.stuur_json(200, {"ok": True, "dienst": "Patron Chat", "versie": VERSIE, "database": "postgres" if db.pg else "sqlite"})
+            if url.path in ("/", "/telefoon", "/t"):
+                return self.stuur_pagina()
             if url.path == "/addon/versie":
                 versie = ""
                 if os.path.exists(ADDON_VERSIE_BESTAND):
@@ -621,9 +632,43 @@ class Handler(BaseHTTPRequestHandler):
                     return self.stuur_json(200, {"gebruikers": [{"naam": g, "online": is_online(g.lower())} for g in gevonden]})
                 if url.path == "/mij":
                     return self.stuur_json(200, self.overzicht(nk))
+                if url.path == "/apparaten":
+                    return self.stuur_json(200, {"naam": namen.get(nk, nk), "items": self.apparaten(nk)})
             raise Fout(404, "Onbekend adres")
         except Fout as f:
             self.stuur_json(f.status, f.json())
+
+    def stuur_pagina(self):
+        """De webpagina voor je telefoon: inloggen en bestanden delen met je laptop."""
+        try:
+            with open(os.path.join(MAP, "telefoon.html"), "rb") as f:
+                data = f.read()
+        except OSError:
+            raise Fout(404, "Onbekend adres")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def apparaten(self, nk):
+        """De laatste dingen die tussen je eigen apparaten zijn gedeeld (nieuwste eerst)."""
+        rijen = db.uitvoeren(
+            "SELECT id, soort, tekst, extra, tijd FROM berichten WHERE aan = ? ORDER BY id DESC LIMIT 60",
+            ("apparaten:" + nk,), haal="alle")
+        uit = []
+        for id_, soort, tekst, extra, tijd in rijen:
+            e = json.loads(extra or "{}")
+            item = {"id": id_, "soort": soort, "tekst": tekst, "tijd": tijd, "apparaat": e.get("apparaat", "laptop")}
+            if e.get("bestand_id"):
+                item["bestand_id"] = e["bestand_id"]
+                item["grootte"] = e.get("grootte", 0)
+                item["beschikbaar"] = e["bestand_id"] in bestanden
+            uit.append(item)
+        return uit
 
     def overzicht(self, nk):
         return {
@@ -936,13 +981,13 @@ class Handler(BaseHTTPRequestHandler):
             db.uitvoeren("INSERT INTO herstel (naam_klein, code_hash, verloopt, pogingen) VALUES (?, ?, ?, 0)",
                          (nk, hashlib.sha256((zout + code).encode()).hexdigest(), int(nu()) + HERSTEL_GELDIG))
             tekst = (
-                "Hallo %s,\n\nJe herstelcode voor NVDA Chat is: %s\n\n"
+                "Hallo %s,\n\nJe herstelcode voor Patron Chat is: %s\n\n"
                 "Vul deze code in de add-on in bij Wachtwoord vergeten. De code werkt 15 minuten.\n"
                 "Heb je dit niet zelf aangevraagd? Dan kun je deze mail negeren.\n\n"
-                "Hello %s,\n\nYour NVDA Chat recovery code is: %s\nIt is valid for 15 minutes.\n"
+                "Hello %s,\n\nYour Patron Chat recovery code is: %s\nIt is valid for 15 minutes.\n"
             ) % (naam, " ".join(code), naam, " ".join(code))
             try:
-                verstuur_mail(email, "NVDA Chat: herstelcode %s" % code, tekst)
+                verstuur_mail(email, "Patron Chat: herstelcode %s" % code, tekst)
             except Exception as e:
                 print("mail versturen mislukt:", e)
                 raise Fout(502, "De e-mail kon niet worden verstuurd. Probeer het later opnieuw.")
@@ -996,8 +1041,9 @@ class Handler(BaseHTTPRequestHandler):
         if nu() - laatst_verstuurd.get(nk, 0) < MIN_TIJD_TUSSEN_BERICHTEN:
             raise Fout(429, "Je verstuurt te snel berichten")
         laatst_verstuurd[nk] = nu()
-        id_ = bewaar_bericht(nk, aan, "bericht", tekst.strip())
-        groep = aan == "*" or aan.startswith("groep:")
+        extra = {"apparaat": apparaat(data.get("apparaat"))} if aan.startswith("apparaten:") else None
+        id_ = bewaar_bericht(nk, aan, "bericht", tekst.strip(), extra)
+        groep = aan == "*" or aan.startswith("groep:") or aan.startswith("apparaten:")
         self.stuur_json(200, {"ok": True, "id": id_, "online": groep or is_online(aan), "bereikbaar": groep or is_bereikbaar(aan),
                               "niet_storen": (not groep) and aan in niet_storen})
 
@@ -1205,6 +1251,8 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             bestanden[bid] = {"pad": pad, "naam": naam, "grootte": lengte, "van": nk, "aan": aan, "tijd": nu()}
             extra = {"bestand_id": bid, "grootte": lengte}
+            if aan.startswith("apparaten:"):
+                extra["apparaat"] = apparaat(params.get("apparaat"))
             if soort == "spraak":
                 extra["duur"] = duur
             id_ = bewaar_bericht(nk, aan, soort, naam, extra)
@@ -1259,7 +1307,7 @@ def main():
     poort = int(os.environ.get("PORT", "8000"))
     server = ThreadingHTTPServer(("0.0.0.0", poort), Handler)
     server.daemon_threads = True
-    print("NVDA Chat server versie %s draait op poort %d (database: %s)" % (VERSIE, poort, "postgres" if db.pg else "sqlite"))
+    print("Patron Chat server versie %s draait op poort %d (database: %s)" % (VERSIE, poort, "postgres" if db.pg else "sqlite"))
     server.serve_forever()
 
 

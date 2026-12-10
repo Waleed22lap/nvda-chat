@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Patron Chat</title>
+<style>
+  :root { color-scheme: light dark; --rand: #8888; --knop: #1a5fb4; --knop-tekst: #fff; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 1.15rem; line-height: 1.5;
+         margin: 0 auto; padding: 1rem; max-width: 40rem; }
+  h1 { font-size: 1.6rem; margin: .3rem 0 1rem; }
+  h2 { font-size: 1.25rem; margin: 1.6rem 0 .6rem; }
+  label { display: block; font-weight: 600; margin: .8rem 0 .3rem; }
+  input[type=text], input[type=password], textarea { width: 100%; box-sizing: border-box; font-size: 1.15rem; padding: .7rem;
+         border: 2px solid var(--rand); border-radius: .5rem; }
+  textarea { min-height: 5rem; }
+  button, .knop { display: block; width: 100%; box-sizing: border-box; font-size: 1.2rem; padding: .9rem 1rem; margin: .7rem 0;
+         border: 0; border-radius: .6rem; background: var(--knop); color: var(--knop-tekst); text-align: center; text-decoration: none; cursor: pointer; }
+  button.tweede { background: transparent; color: inherit; border: 2px solid var(--rand); }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #f5c211; outline-offset: 2px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { border: 2px solid var(--rand); border-radius: .6rem; padding: .7rem; margin: .6rem 0; }
+  li .info { font-size: .95rem; opacity: .85; }
+  .verborgen { display: none; }
+  #status { min-height: 1.5em; font-weight: 600; }
+  .klein { font-size: .95rem; opacity: .85; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="titel">Patron Chat</h1>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <!-- Inloggen -->
+  <section id="inloggen" aria-labelledby="kop-inloggen">
+    <h2 id="kop-inloggen" data-t="inloggenKop">Inloggen</h2>
+    <p class="klein" data-t="uitleg">Log in met je Patron Chat-account. Daarna kun je bestanden delen tussen je telefoon en je laptop.</p>
+    <form id="inlogformulier">
+      <label for="naam" data-t="naam">Naam</label>
+      <input id="naam" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" required>
+      <label for="wachtwoord" data-t="wachtwoord">Wachtwoord</label>
+      <input id="wachtwoord" type="password" autocomplete="current-password" required>
+      <button type="submit" data-t="inloggen">Inloggen</button>
+    </form>
+  </section>
+
+  <!-- Delen -->
+  <section id="delen" class="verborgen" aria-labelledby="kop-sturen">
+    <p id="ingelogd" class="klein"></p>
+    <h2 id="kop-sturen" data-t="sturenKop">Naar je laptop sturen</h2>
+    <label for="bestanden" data-t="kies">Kies bestanden (foto's, documenten, alles tot 1 GB)</label>
+    <input id="bestanden" type="file" multiple>
+    <button id="stuurBestanden" type="button" data-t="stuurBestanden">Bestanden naar laptop sturen</button>
+    <label for="tekst" data-t="tekstLabel">Of stuur een tekst of link</label>
+    <textarea id="tekst"></textarea>
+    <button id="stuurTekst" type="button" data-t="stuurTekst">Tekst naar laptop sturen</button>
+
+    <h2 id="kop-lijst" data-t="lijstKop">Gedeeld tussen je apparaten</h2>
+    <p class="klein" data-t="lijstUitleg">Bestanden van je laptop kun je hier downloaden. Bestanden blijven een paar dagen bewaard.</p>
+    <button id="vernieuw" type="button" class="tweede" data-t="vernieuw">Lijst vernieuwen</button>
+    <ul id="lijst" aria-labelledby="kop-lijst"></ul>
+    <button id="uitloggen" type="button" class="tweede" data-t="uitloggen">Uitloggen</button>
+  </section>
+</main>
+<script>
+"use strict";
+const T = {
+  nl: {
+    inloggenKop: "Inloggen", uitleg: "Log in met je Patron Chat-account. Daarna kun je bestanden delen tussen je telefoon en je laptop.",
+    naam: "Naam", wachtwoord: "Wachtwoord", inloggen: "Inloggen", sturenKop: "Naar je laptop sturen",
+    kies: "Kies bestanden (foto's, documenten, alles tot 1 GB)", stuurBestanden: "Bestanden naar laptop sturen",
+    tekstLabel: "Of stuur een tekst of link", stuurTekst: "Tekst naar laptop sturen", lijstKop: "Gedeeld tussen je apparaten",
+    lijstUitleg: "Bestanden van je laptop kun je hier downloaden. Bestanden blijven een paar dagen bewaard.",
+    vernieuw: "Lijst vernieuwen", uitloggen: "Uitloggen", ingelogd: "Ingelogd als {0}.", bezigInloggen: "Bezig met inloggen…",
+    welkom: "Ingelogd als {0}.", fout: "Er ging iets mis: {0}", geenInternet: "Geen verbinding met de server. Probeer het opnieuw.",
+    kiesEerst: "Kies eerst een of meer bestanden.", versturen: "{0} wordt verstuurd: {1} procent", verstuurd: "{0} is naar je laptop gestuurd.",
+    alles: "Klaar: {0} bestanden verstuurd.", typEerst: "Typ eerst een tekst.", tekstVerstuurd: "Tekst naar je laptop gestuurd.",
+    leeg: "Nog niets gedeeld.", vanTelefoon: "van telefoon", vanLaptop: "van laptop", downloaden: "Downloaden: {0}",
+    nietMeer: "niet meer beschikbaar", kopieer: "Kopiëren", gekopieerd: "Gekopieerd.", uitgelogd: "Je bent uitgelogd.",
+    lijstBijgewerkt: "Lijst bijgewerkt: {0} items.", nieuw: "Nieuw van je laptop: {0}", ontwaakt: "De server wordt wakker, even geduld…"
+  },
+  en: {
+    inloggenKop: "Sign in", uitleg: "Sign in with your Patron Chat account. Then you can share files between your phone and your laptop.",
+    naam: "Name", wachtwoord: "Password", inloggen: "Sign in", sturenKop: "Send to your laptop",
+    kies: "Choose files (photos, documents, anything up to 1 GB)", stuurBestanden: "Send files to laptop",
+    tekstLabel: "Or send a text or link", stuurTekst: "Send text to laptop", lijstKop: "Shared between your devices",
+    lijstUitleg: "You can download files from your laptop here. Files are kept for a few days.",
+    vernieuw: "Refresh list", uitloggen: "Sign out", ingelogd: "Signed in as {0}.", bezigInloggen: "Signing in…",
+    welkom: "Signed in as {0}.", fout: "Something went wrong: {0}", geenInternet: "No connection to the server. Please try again.",
+    kiesEerst: "Choose one or more files first.", versturen: "Sending {0}: {1} percent", verstuurd: "{0} was sent to your laptop.",
+    alles: "Done: {0} files sent.", typEerst: "Type a text first.", tekstVerstuurd: "Text sent to your laptop.",
+    leeg: "Nothing shared yet.", vanTelefoon: "from phone", vanLaptop: "from laptop", downloaden: "Download: {0}",
+    nietMeer: "no longer available", kopieer: "Copy", gekopieerd: "Copied.", uitgelogd: "You are signed out.",
+    lijstBijgewerkt: "List updated: {0} items.", nieuw: "New from your laptop: {0}", ontwaakt: "The server is waking up, please wait…"
+  },
+  ar: {
+    inloggenKop: "تسجيل الدخول", uitleg: "سجّل الدخول بحساب Patron Chat. بعدها يمكنك مشاركة الملفات بين هاتفك وحاسوبك.",
+    naam: "الاسم", wachtwoord: "كلمة المرور", inloggen: "تسجيل الدخول", sturenKop: "إرسال إلى حاسوبك",
+    kies: "اختر ملفات (صور، مستندات، أي شيء حتى 1 غيغابايت)", stuurBestanden: "إرسال الملفات إلى الحاسوب",
+    tekstLabel: "أو أرسل نصًا أو رابطًا", stuurTekst: "إرسال النص إلى الحاسوب", lijstKop: "ما تمت مشاركته بين أجهزتك",
+    lijstUitleg: "يمكنك هنا تنزيل الملفات القادمة من حاسوبك. تُحفظ الملفات لبضعة أيام.",
+    vernieuw: "تحديث القائمة", uitloggen: "تسجيل الخروج", ingelogd: "مسجّل الدخول باسم {0}.", bezigInloggen: "جارٍ تسجيل الدخول…",
+    welkom: "مسجّل الدخول باسم {0}.", fout: "حدث خطأ: {0}", geenInternet: "لا يوجد اتصال بالخادم. حاول مرة أخرى.",
+    kiesEerst: "اختر ملفًا واحدًا أو أكثر أولًا.", versturen: "جارٍ إرسال {0}: {1} بالمئة", verstuurd: "تم إرسال {0} إلى حاسوبك.",
+    alles: "تم: أُرسلت {0} ملفات.", typEerst: "اكتب نصًا أولًا.", tekstVerstuurd: "تم إرسال النص إلى حاسوبك.",
+    leeg: "لم تتم مشاركة أي شيء بعد.", vanTelefoon: "من الهاتف", vanLaptop: "من الحاسوب", downloaden: "تنزيل: {0}",
+    nietMeer: "لم يعد متاحًا", kopieer: "نسخ", gekopieerd: "تم النسخ.", uitgelogd: "تم تسجيل خروجك.",
+    lijstBijgewerkt: "تم تحديث القائمة: {0} عناصر.", nieuw: "جديد من حاسوبك: {0}", ontwaakt: "الخادم يستيقظ، يرجى الانتظار…"
+  }
+};
+const taal = (navigator.language || "nl").slice(0, 2).toLowerCase();
+const L = T[taal] || (taal === "nl" ? T.nl : T.en);
+const t = (k, ...a) => (L[k] || T.nl[k]).replace(/\{(\d)\}/g, (_, i) => a[+i]);
+document.documentElement.lang = T[taal] ? taal : "en";
+if (taal === "ar") document.documentElement.dir = "rtl";
+document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
+
+const $ = id => document.getElementById(id);
+const status = tekst => { $("status").textContent = ""; setTimeout(() => { $("status").textContent = tekst; }, 50); };
+let token = null, naam = "", bekend = null;
+try { token = localStorage.getItem("patronToken"); naam = localStorage.getItem("patronNaam") || ""; } catch (e) {}
+
+function grootte(b) {
+  if (b >= 1e9) return (b / 1e9).toFixed(1) + " GB";
+  if (b >= 1e6) return (b / 1e6).toFixed(1) + " MB";
+  return Math.max(1, Math.round(b / 1e3)) + " KB";
+}
+function tijd(s) {
+  try { return new Date(s * 1000).toLocaleString(document.documentElement.lang, { dateStyle: "short", timeStyle: "short" }); }
+  catch (e) { return ""; }
+}
+async function api(pad, data) {
+  const opties = data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {};
+  let r;
+  try { r = await fetch(pad, opties); } catch (e) { throw new Error(t("geenInternet")); }
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const fout = new Error(j.fout || ("HTTP " + r.status));
+    fout.status = r.status;
+    throw fout;
+  }
+  return j;
+}
+function toon(ingelogd) {
+  $("inloggen").classList.toggle("verborgen", ingelogd);
+  $("delen").classList.toggle("verborgen", !ingelogd);
+  if (ingelogd) $("ingelogd").textContent = t("ingelogd", naam);
+}
+function uitgelogd() {
+  token = null;
+  try { localStorage.removeItem("patronToken"); } catch (e) {}
+  toon(false);
+}
+
+$("inlogformulier").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  status(t("bezigInloggen"));
+  const wacht = setTimeout(() => status(t("ontwaakt")), 4000);
+  try {
+    const j = await api("/inloggen", { naam: $("naam").value.trim(), wachtwoord: $("wachtwoord").value });
+    token = j.token; naam = j.naam;
+    try { localStorage.setItem("patronToken", token); localStorage.setItem("patronNaam", naam); } catch (e) {}
+    $("wachtwoord").value = "";
+    toon(true);
+    status(t("welkom", naam));
+    await laadLijst(true);
+    $("bestanden").focus();
+  } catch (e) {
+    status(t("fout", e.message));
+  } finally {
+    clearTimeout(wacht);
+  }
+});
+
+function upload(bestand) {
+  return new Promise((ok, mis) => {
+    const x = new XMLHttpRequest();
+    const q = new URLSearchParams({ token, naam: bestand.name, aan: "apparaten", apparaat: "telefoon" });
+    x.open("POST", "/bestand?" + q.toString());
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    let laatst = -1;
+    x.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      const p = Math.floor(e.loaded * 100 / e.total / 25) * 25;
+      if (p !== laatst && p < 100) { laatst = p; status(t("versturen", bestand.name, p)); }
+    };
+    x.onload = () => {
+      let j = {};
+      try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status >= 200 && x.status < 300) ok(j);
+      else { const f = new Error(j.fout || ("HTTP " + x.status)); f.status = x.status; mis(f); }
+    };
+    x.onerror = () => mis(new Error(t("geenInternet")));
+    x.send(bestand);
+  });
+}
+
+$("stuurBestanden").addEventListener("click", async () => {
+  const lijst = Array.from($("bestanden").files || []);
+  if (!lijst.length) { status(t("kiesEerst")); $("bestanden").focus(); return; }
+  let n = 0;
+  for (const b of lijst) {
+    try {
+      await upload(b);
+      n++;
+      status(t("verstuurd", b.name));
+    } catch (e) {
+      if (e.status === 401) { uitgelogd(); status(t("fout", e.message)); return; }
+      status(t("fout", b.name + ": " + e.message));
+      return;
+    }
+  }
+  $("bestanden").value = "";
+  if (n > 1) status(t("alles", n));
+  laadLijst(false);
+});
+
+$("stuurTekst").addEventListener("click", async () => {
+  const tekst = $("tekst").value.trim();
+  if (!tekst) { status(t("typEerst")); $("tekst").focus(); return; }
+  try {
+    await api("/versturen", { token, aan: "apparaten", tekst, apparaat: "telefoon" });
+    $("tekst").value = "";
+    status(t("tekstVerstuurd"));
+    laadLijst(false);
+  } catch (e) {
+    if (e.status === 401) uitgelogd();
+    status(t("fout", e.message));
+  }
+});
+
+async function laadLijst(meld) {
+  if (!token) return;
+  let j;
+  try { j = await api("/apparaten?token=" + encodeURIComponent(token)); }
+  catch (e) { if (e.status === 401) { uitgelogd(); status(t("fout", e.message)); } else if (meld) status(t("fout", e.message)); return; }
+  const ul = $("lijst");
+  ul.textContent = "";
+  const items = j.items || [];
+  if (!items.length) {
+    const li = document.createElement("li"); li.textContent = t("leeg"); ul.appendChild(li);
+  }
+  for (const it of items) {
+    const li = document.createElement("li");
+    const waar = it.apparaat === "telefoon" ? t("vanTelefoon") : t("vanLaptop");
+    if (it.bestand_id) {
+      if (it.beschikbaar) {
+        const a = document.createElement("a");
+        a.className = "knop";
+        a.href = "/bestand/" + encodeURIComponent(it.bestand_id) + "?token=" + encodeURIComponent(token);
+        a.setAttribute("download", it.tekst);
+        a.textContent = t("downloaden", it.tekst);
+        li.appendChild(a);
+      } else {
+        const s = document.createElement("strong"); s.textContent = it.tekst + " (" + t("nietMeer") + ")"; li.appendChild(s);
+      }
+      const info = document.createElement("div"); info.className = "info";
+      info.textContent = [grootte(it.grootte || 0), waar, tijd(it.tijd)].join(", ");
+      li.appendChild(info);
+    } else {
+      const p = document.createElement("p"); p.textContent = it.tekst; p.style.whiteSpace = "pre-wrap"; p.style.margin = "0";
+      li.appendChild(p);
+      const info = document.createElement("div"); info.className = "info"; info.textContent = [waar, tijd(it.tijd)].join(", ");
+      li.appendChild(info);
+      const k = document.createElement("button"); k.type = "button"; k.className = "tweede"; k.textContent = t("kopieer");
+      k.setAttribute("aria-label", t("kopieer") + ": " + it.tekst.slice(0, 60));
+      k.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(it.tekst); status(t("gekopieerd")); } catch (e) { status(t("fout", e.message)); }
+      });
+      li.appendChild(k);
+    }
+    ul.appendChild(li);
+  }
+  // Nieuw van de laptop sinds de vorige keer? Even melden.
+  const hoogste = items.length ? items[0].id : 0;
+  if (bekend !== null && hoogste > bekend) {
+    const nieuw = items.filter(i => i.id > bekend && i.apparaat !== "telefoon");
+    if (nieuw.length) status(t("nieuw", nieuw.map(i => i.tekst.slice(0, 40)).join(", ")));
+  }
+  bekend = hoogste;
+  if (meld) status(t("lijstBijgewerkt", items.length));
+}
+
+$("vernieuw").addEventListener("click", () => laadLijst(true));
+$("uitloggen").addEventListener("click", () => { uitgelogd(); status(t("uitgelogd")); $("naam").focus(); });
+setInterval(() => { if (token && !document.hidden) laadLijst(false); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token) laadLijst(false); });
+
+if (token) { toon(true); laadLijst(false); } else { toon(false); if (naam) $("naam").value = naam; }
+</script>
+</body>
+</html>
