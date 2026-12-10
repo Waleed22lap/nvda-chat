@@ -198,10 +198,10 @@ class AecMicrofoon:
 		for pid, vt, waarde in (
 			(PID_FEATURE_MODE, VT_BOOL, 0xFFFF),
 			(PID_ECHO_LENGTH, VT_I4, 512),
-			(PID_AES, VT_I4, 1),  # gemiddelde rest-echo-onderdrukking: echo weg, maar je stem niet hard weggedrukt (0 gaf echo, 2 drukte de stem weg)
+			(PID_AES, VT_I4, 2),
 			(PID_NS, VT_I4, 1),
 			(PID_AGC, VT_BOOL, 0),
-			(PID_CENTER_CLIP, VT_BOOL, 0),  # aan = zachte stukjes stem worden weggeknipt
+			(PID_CENTER_CLIP, VT_BOOL, 0xFFFF),
 		):
 			try:
 				_zet_eigenschap(store, pid, vt, waarde)

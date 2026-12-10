@@ -65,9 +65,9 @@ class LiveVersterker:
 	DOEL_RMS = 4500.0    # ongeveer -17 dB: duidelijk, niet opgeblazen
 	MAX_VERSTERKING = 3.0
 	POORT = 300.0        # zachter dan dit is altijd achtergrond
-	OPEN = 0.22          # poort open boven 22 % van je spreekniveau: ook zachtere stem komt door
-	DICHT = 0.14         # poort dicht onder 14 %: rest-echo en nagalm vallen weg
-	DEMPING = 0.12       # zo zacht wordt de achtergrond (en de rest-echo van de ander)
+	OPEN = 0.30          # poort open boven 30 % van je spreekniveau (ongeveer -10 dB)
+	DICHT = 0.20         # poort dicht onder 20 % (ongeveer -14 dB): dat is nagalm
+	DEMPING = 0.12       # zo zacht wordt het achtergrondgeluid
 
 	def __init__(self):
 		self.gain = 1.0
