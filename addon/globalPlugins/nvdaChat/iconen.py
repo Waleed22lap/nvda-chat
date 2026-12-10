@@ -175,6 +175,13 @@ class Vervagen:
 		venster.Bind(wx.EVT_TIMER, self._tik, self.timer)
 		self.timer.Start(ms)
 
+	def stop(self):
+		self.stap = self.stappen
+		try:
+			self.timer.Stop()
+		except Exception:
+			pass
+
 	def _tik(self, event):
 		self.stap += 1
 		try:

@@ -132,13 +132,15 @@ class _Weergave(wx.Window):
 		self.Bind(wx.EVT_LEFT_DCLICK, self._dubbel)
 		self.Bind(wx.EVT_RIGHT_UP, self._rechts)
 		self.Bind(wx.EVT_SIZE, lambda e: (self.Refresh(False), e.Skip()))
+		# Niet met Tab bereikbaar: NVDA-gebruikers gebruiken de echte lijst.
+		try:
+			self.DisableFocusFromKeyboard()
+		except Exception:
+			try:
+				self.SetCanFocus(False)
+			except Exception:
+				pass
 
-	# Niet met Tab bereikbaar: NVDA-gebruikers gebruiken de echte lijst.
-	def AcceptsFocus(self):
-		return False
-
-	def AcceptsFocusFromKeyboard(self):
-		return False
 
 	def aantal(self):
 		return self.bron.GetCount()
@@ -552,30 +554,31 @@ def sym_gesprek(gc, s, kleur):
 	gc.DrawEllipse(s * 0.38, s * 0.38, s * 0.24, s * 0.24)
 
 
-class StilleKnop(wx.Button):
-	"""Knop die alleen een plaatje laat zien, maar voor NVDA wel een naam heeft.
+def zet_naam(knop, label):
+	"""Naam voor NVDA van een knop die alleen een plaatje laat zien.
 
-	Met BU_NOTEXT tekent wx de tekst niet, maar het laat dan ook de Windows-tekst leeg, en dan
-	zegt NVDA niets. Daarom zetten we de Windows-tekst er zelf in (die wordt niet getekend)."""
+	Met BU_NOTEXT laat wx de Windows-tekst leeg en dan zegt NVDA niets; daarom zetten we die
+	tekst er zelf in (hij wordt niet getekend)."""
+	knop._naam = label
+	try:
+		knop.SetLabel(label)
+	except Exception:
+		pass
+	try:
+		import ctypes
+		ctypes.windll.user32.SetWindowTextW(knop.GetHandle(), label)
+	except Exception:
+		pass
 
-	def __init__(self, parent, label, **kw):
-		super().__init__(parent, label=label, **kw)
-		self.SetLabel(label)
 
-	def SetLabel(self, label):
-		self._naam = label
-		try:
-			super().SetLabel(label)
-		except Exception:
-			pass
-		try:
-			import ctypes
-			ctypes.windll.user32.SetWindowTextW(self.GetHandle(), label)
-		except Exception:
-			pass
+def naam_van(knop):
+	return getattr(knop, "_naam", "") or knop.GetLabel()
 
-	def GetLabel(self):
-		return getattr(self, "_naam", "") or super().GetLabel()
+
+def StilleKnop(parent, label, **kw):
+	k = wx.Button(parent, label=label, **kw)
+	zet_naam(k, label)
+	return k
 
 
 def ronde_knop(parent, label, functie, kleur, symbool, grootte=40, symbool_kleur=wx.WHITE):
@@ -610,8 +613,8 @@ def zet_bol(k, kleur=None, symbool=None):
 	except Exception:
 		pass
 	k.SetMinSize((g + 4, g + 4))
-	if isinstance(k, StilleKnop):
-		k.SetLabel(k.GetLabel())
+	if hasattr(k, "_naam"):
+		zet_naam(k, k._naam)
 
 
 def bitmap_tab(tekst, actief, hoogte=30):
@@ -655,9 +658,9 @@ def zet_tab(k, actief):
 		k.SetBitmapCurrent(bitmap_tab(tekst, True))
 	except Exception:
 		pass
-	if isinstance(k, StilleKnop):
+	if hasattr(k, "_naam"):
 		# Voor NVDA: zeg ook welk tabje gekozen is
-		k.SetLabel(k._tab + (" (" + GEKOZEN + ")" if actief else ""))
+		zet_naam(k, k._tab + (" (" + GEKOZEN + ")" if actief else ""))
 
 
 def donker_veld(ctrl):

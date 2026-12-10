@@ -516,8 +516,8 @@ class ChatVenster(wx.Dialog):
 
 	def werk_niet_storen_bij(self):
 		aan = conf()["nietStoren"]
-		self.knop_niet_storen.SetLabel(_("Niet stor&en uitzetten") if aan else _("Niet stor&en aanzetten"))
-		self.knop_niet_storen.SetToolTip(self.knop_niet_storen.GetLabel().replace("&", ""))
+		self.wg.zet_naam(self.knop_niet_storen, _("Niet stor&en uitzetten") if aan else _("Niet stor&en aanzetten"))
+		self.knop_niet_storen.SetToolTip(self.wg.naam_van(self.knop_niet_storen).replace("&", ""))
 		self.wg.zet_bol(self.knop_niet_storen, kleur=wx.Colour(130, 110, 240) if aan else wx.Colour(60, 60, 78))
 		self.SetTitle(_("Patron Chat (niet storen)") if aan else _("Patron Chat"))
 
@@ -532,7 +532,7 @@ class ChatVenster(wx.Dialog):
 		bezig = bool(g and not g.klaar)
 		if self.knop_gesprek.IsShown() != bezig:
 			self.knop_gesprek.Show(bezig)
-			self.Layout()
+			self.herschik()
 
 	def bij_toets(self, event):
 		toets = event.GetKeyCode()
@@ -585,12 +585,10 @@ class ChatVenster(wx.Dialog):
 				return
 		event.Skip()
 
-	def Layout(self):
-		uit = super().Layout()
-		kaart = getattr(self, "kaart", None)
-		if kaart:
-			kaart.Layout()
-		return uit
+	def herschik(self):
+		"""Alles opnieuw netjes neerzetten (na tonen of verbergen van knoppen)."""
+		self.kaart.Layout()
+		self.Layout()
 
 	def kies_weergave(self, sleutel):
 		"""Tabje bovenaan (Chats of Oproepen)."""
@@ -604,13 +602,13 @@ class ChatVenster(wx.Dialog):
 	def werk_tabs_bij(self):
 		self.wg.zet_tab(self.tab_chats, self.weergave == "chats")
 		self.wg.zet_tab(self.tab_oproepen, self.weergave == "oproepen")
-		self.Layout()
+		self.herschik()
 
 	def werk_chat_stil_bij(self):
 		"""De maan-knop in de chat: niet storen alleen voor deze chat."""
 		stil = bool(self.huidige) and self.plugin.chat_stil(self.huidige)
-		self.knop_chat_stil.SetLabel(_("Niet storen voor deze chat uitzetten") if stil else _("Niet storen voor deze chat aanzetten"))
-		self.knop_chat_stil.SetToolTip(self.knop_chat_stil.GetLabel())
+		self.wg.zet_naam(self.knop_chat_stil, _("Niet storen voor deze chat uitzetten") if stil else _("Niet storen voor deze chat aanzetten"))
+		self.knop_chat_stil.SetToolTip(self.wg.naam_van(self.knop_chat_stil))
 		self.wg.zet_bol(self.knop_chat_stil, kleur=wx.Colour(130, 110, 240) if stil else wx.Colour(60, 60, 78))
 
 	def wissel_chat_stil(self):
@@ -626,7 +624,7 @@ class ChatVenster(wx.Dialog):
 		try:
 			self.rechts_sizer.ShowItems(False)
 			self.links_sizer.ShowItems(True)
-			self.Layout()
+			self.herschik()
 		finally:
 			self.Thaw()
 		self.Refresh(False)
@@ -646,7 +644,7 @@ class ChatVenster(wx.Dialog):
 			self.knop_opnemen.Show(True)
 			self.werk_gesprekknop_bij()
 			self.werk_invoerknop_bij()
-			self.Layout()
+			self.herschik()
 		finally:
 			self.Thaw()
 		self.Refresh(False)
@@ -948,7 +946,7 @@ class ChatVenster(wx.Dialog):
 		if self.knop_versturen.IsShown() != getypt:
 			self.knop_versturen.Show(getypt)
 			self.knop_opnemen.Show(not getypt)
-			self.Layout()
+			self.herschik()
 
 	def bij_typen(self, event):
 		event.Skip()
@@ -1067,7 +1065,7 @@ class ChatVenster(wx.Dialog):
 			ui.message(str(e))
 			return
 		self.opname_chat = self.huidige
-		self.knop_opnemen.SetLabel(_("Opname stoppen e&n versturen"))
+		self.wg.zet_naam(self.knop_opnemen, _("Opname stoppen e&n versturen"))
 		self.opname_timer.Start(500)
 
 	def bij_opname_timer(self, event):
@@ -1082,7 +1080,7 @@ class ChatVenster(wx.Dialog):
 		self.opname_timer.Stop()
 		self.wg.zet_bol(self.knop_opnemen, symbool=self.wg.sym_microfoon)
 		self.plugin.spraak_terug()
-		self.knop_opnemen.SetLabel(_("Spraakbericht op&nemen"))
+		self.wg.zet_naam(self.knop_opnemen, _("Spraakbericht op&nemen"))
 		os.makedirs(SPRAAK_MAP, exist_ok=True)
 		pad = os.path.join(SPRAAK_MAP, "opname_%d.wav" % int(time.time()))
 		try:
@@ -1168,6 +1166,14 @@ class ChatVenster(wx.Dialog):
 		self.plugin.groep_maken(self)
 
 	def bij_sluiten(self, event):
+		# Eerst alle animaties en timers stoppen, pas daarna het venster weghalen
+		for naam in ("_achtergrond", "_vervagen", "_overgang"):
+			ding = getattr(self, naam, None)
+			if ding is not None:
+				try:
+					ding.stop()
+				except Exception:
+					pass
 		self.opname_timer.Stop()
 		self.ververs_timer.Stop()
 		if self.plugin.recorder.bezig:
@@ -3597,7 +3603,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.spraak_terug()
 			if self.venster:
 				self.venster.opname_timer.Stop()
-				self.venster.knop_opnemen.SetLabel(_("Spraakbericht op&nemen"))
+				if hasattr(self.venster, "wg"):
+					self.venster.wg.zet_naam(self.venster.knop_opnemen, _("Spraakbericht op&nemen"))
+				else:
+					self.venster.knop_opnemen.SetLabel(_("Spraakbericht op&nemen"))
 				if hasattr(self.venster, "wg"):
 					self.venster.wg.zet_bol(self.venster.knop_opnemen, symbool=self.venster.wg.sym_microfoon)
 		self.speler.stop()
