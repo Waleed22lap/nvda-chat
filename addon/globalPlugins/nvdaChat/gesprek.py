@@ -79,6 +79,14 @@ class GesprekVenster(wx.Dialog):
 		self._wisselen = False
 		self.knop_ophangen = knoppen.addButton(self, label=_("Op&hangen"))
 		self.knop_ophangen.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
+		try:
+			from . import iconen
+			for k, naam in ((self.knop_opnemen, "bellen"), (self.knop_dempen, "microfoon"),
+			                (self.knop_delen, "versturen"), (self.knop_mic, "opties"), (self.knop_ophangen, "opname")):
+				iconen.zet(k, naam)
+			self._vervagen = iconen.Vervagen(self)
+		except Exception:
+			pass
 		helper.addItem(knoppen)
 		hoofd.Add(helper.sizer, border=guiHelper.BORDER_FOR_DIALOGS, flag=wx.ALL)
 		self.SetSizer(hoofd)
