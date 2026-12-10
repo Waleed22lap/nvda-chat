@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "11"
+VERSIE = "12"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -458,7 +458,30 @@ def in_gesprek(nk):
     return any(
         g["status"] in ("gaat over", "actief") and nk in (g["beller"], g["gebelde"])
         for g in gesprekken.values()
-    )
+    ) or any(nk in k["deelnemers"] for k in groepsgesprekken.values())
+
+
+# ---------------------------------------------------------------- groepsgesprekken
+groepsgesprekken = {}  # groep_id -> {"deelnemers": {nk: WsVerbinding}, "nummers": {nk: int}, "tijd", "door"}
+MAX_GROEPSGESPREK = 8
+
+
+def groepsgesprek_deelnemers(gid):
+    k = groepsgesprekken.get(gid)
+    return [namen.get(n, n) for n in (k["deelnemers"] if k else {})]
+
+
+def meld_deelnemers(gid):
+    """Stuurt iedereen in het groepsgesprek de lijst met deelnemers (met hun nummer voor het geluid)."""
+    k = groepsgesprekken.get(gid)
+    if not k:
+        return
+    lijst = [{"naam": namen.get(n, n), "nummer": k["nummers"][n]} for n in k["deelnemers"]]
+    tekst = json.dumps({"deelnemers": lijst}).encode("utf-8")
+    for conn in list(k["deelnemers"].values()):
+        conn.stuur(1, tekst)
+    for lid in groepen.get(gid, {}).get("leden", ()):
+        stuur_gebeurtenis(lid, {"soort": "groepsgesprek", "groep": gid, "deelnemers": [d["naam"] for d in lijst]})
 
 
 def gesprek_gebeurtenis(nk, gid, wat):
@@ -487,6 +510,9 @@ def ruim_gesprekken_op():
             beeindig_gesprek(gid, gebeurtenis="gemist")
         if g["status"] == "klaar" and nu() - g["tijd"] > 60:
             del gesprekken[gid]
+    for gid, k in list(groepsgesprekken.items()):
+        if not k["deelnemers"] and nu() - k["tijd"] > 60:
+            groepsgesprekken.pop(gid, None)  # gestart, maar niemand is binnengekomen
 
 
 # =====================================================================
@@ -603,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/audio":
                 return self.audio_websocket(params)
+            if url.path == "/groepsaudio":
+                return self.groeps_websocket(params)
             if url.path == "/gezond":
                 return self.stuur_json(200, {"ok": True, "dienst": "Patron Chat", "versie": VERSIE, "database": "postgres" if db.pg else "sqlite"})
             if url.path in ("/", "/telefoon", "/t"):
@@ -817,6 +845,80 @@ class Handler(BaseHTTPRequestHandler):
                     beeindig_gesprek(gid)
             conn.open = False
 
+    def groeps_websocket(self, params):
+        """Geluid in een groepsgesprek: wat je stuurt, gaat naar alle anderen (met jouw nummer ervoor)."""
+        sleutel = self.headers.get("Sec-WebSocket-Key")
+        if not sleutel or "websocket" not in (self.headers.get("Upgrade") or "").lower():
+            raise Fout(400, "Alleen WebSocket")
+        gid = params.get("groep") or ""
+        with lock:
+            nk = self.ik(params.get("token"))
+            k = groepsgesprekken.get(gid)
+            if not k or not lid_van(nk, "groep:" + gid):
+                raise Fout(403, "Dit groepsgesprek bestaat niet (meer)")
+            if nk not in k["deelnemers"] and len(k["deelnemers"]) >= MAX_GROEPSGESPREK:
+                raise Fout(409, "Het groepsgesprek is vol (maximaal %d mensen)", MAX_GROEPSGESPREK)
+            if any(nk in (g["beller"], g["gebelde"]) and g["status"] in ("gaat over", "actief") for g in gesprekken.values()):
+                raise Fout(409, "Je bent al in gesprek")
+        accept = base64.b64encode(hashlib.sha1((sleutel + WS_GUID).encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.close_connection = True
+        conn = WsVerbinding(self.wfile)
+        with lock:
+            oud = k["deelnemers"].get(nk)
+            if oud:
+                oud.sluit()
+            if nk not in k["nummers"]:
+                k["nummers"][nk] = k["volgend"] % 250
+                k["volgend"] += 1
+            nummer = k["nummers"][nk]
+            k["deelnemers"][nk] = conn
+            meld_deelnemers(gid)
+        self.connection.settimeout(30)
+        try:
+            while conn.open:
+                frame = lees_ws_frame(self.rfile)
+                if frame is None:
+                    break
+                opcode, data = frame
+                if opcode == 8:
+                    break
+                if opcode == 9:
+                    conn.stuur(10, data)
+                    continue
+                if opcode == 2 and data:
+                    pakket = b"\x03" + bytes([nummer]) + data
+                    for ander, peer in list(k["deelnemers"].items()):
+                        if ander != nk:
+                            peer.stuur(2, pakket)
+                elif opcode == 1:
+                    # Tekstsignaal (bijv. gedempt) doorgeven met naam erbij
+                    try:
+                        tekst = json.dumps({"van": namen.get(nk, nk), "signaal": data.decode("utf-8")[:40]}).encode("utf-8")
+                    except UnicodeDecodeError:
+                        continue
+                    for ander, peer in list(k["deelnemers"].items()):
+                        if ander != nk:
+                            peer.stuur(1, tekst)
+        except (OSError, struct.error):
+            pass
+        finally:
+            with lock:
+                if k["deelnemers"].get(nk) is conn:
+                    del k["deelnemers"][nk]
+                    if not k["deelnemers"]:
+                        groepsgesprekken.pop(gid, None)
+                        for lid in groepen.get(gid, {}).get("leden", ()):
+                            stuur_gebeurtenis(lid, {"soort": "groepsgesprek", "groep": gid, "deelnemers": []})
+                        info_bericht(nk, "groep:" + gid, "Het groepsgesprek is afgelopen")
+                    else:
+                        meld_deelnemers(gid)
+            conn.open = False
+
     # ----------------------------------------------------------------- POST
     def do_POST(self):
         url = urlparse(self.path)
@@ -857,6 +959,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.wachtwoord(nk, data)
                 if pad == "/email":
                     return self.zet_email(nk, data)
+                if pad == "/bewerken":
+                    return self.bewerken(nk, data)
+                if pad == "/verwijderen":
+                    return self.verwijderen(nk, data)
+                if pad == "/groepsgesprek":
+                    return self.groepsgesprek_starten(nk, data)
                 if pad == "/contact":
                     return self.contact(nk, data)
                 if pad == "/blokkeer":
@@ -1041,11 +1149,100 @@ class Handler(BaseHTTPRequestHandler):
         if nu() - laatst_verstuurd.get(nk, 0) < MIN_TIJD_TUSSEN_BERICHTEN:
             raise Fout(429, "Je verstuurt te snel berichten")
         laatst_verstuurd[nk] = nu()
-        extra = {"apparaat": apparaat(data.get("apparaat"))} if aan.startswith("apparaten:") else None
-        id_ = bewaar_bericht(nk, aan, "bericht", tekst.strip(), extra)
+        extra = {"apparaat": apparaat(data.get("apparaat"))} if aan.startswith("apparaten:") else {}
+        antwoord = self.antwoord_info(nk, aan, data.get("antwoord_op"))
+        if antwoord:
+            extra.update(antwoord)
+        id_ = bewaar_bericht(nk, aan, "bericht", tekst.strip(), extra or None)
         groep = aan == "*" or aan.startswith("groep:") or aan.startswith("apparaten:")
         self.stuur_json(200, {"ok": True, "id": id_, "online": groep or is_online(aan), "bereikbaar": groep or is_bereikbaar(aan),
                               "niet_storen": (not groep) and aan in niet_storen})
+
+    def antwoord_info(self, nk, aan, bid):
+        """Gegevens van het bericht waarop je antwoordt (alleen binnen dezelfde chat)."""
+        try:
+            bid = int(bid or 0)
+        except (TypeError, ValueError):
+            return None
+        if not bid:
+            return None
+        rij = db.uitvoeren("SELECT van, van_klein, aan, soort, tekst FROM berichten WHERE id = ?", (bid,), haal="een")
+        if not rij:
+            return None
+        van, van_nk, oud_aan, soort, tekst = rij
+        zelfde = oud_aan == aan or (not aan.startswith(("groep:", "apparaten:")) and aan != "*"
+                                     and {van_nk, oud_aan} == {nk, aan})
+        if not zelfde:
+            return None
+        if soort == "verwijderd":
+            tekst = ""
+        return {"antwoord_op": bid, "antwoord_van": van, "antwoord_tekst": (tekst or "")[:120], "antwoord_soort": soort}
+
+    def eigen_bericht(self, nk, bid):
+        try:
+            bid = int(bid or 0)
+        except (TypeError, ValueError):
+            bid = 0
+        rij = db.uitvoeren("SELECT van_klein, aan, soort, extra FROM berichten WHERE id = ?", (bid,), haal="een")
+        if not rij or rij[0] != nk:
+            raise Fout(404, "Je kunt alleen je eigen berichten aanpassen")
+        return bid, rij[1], rij[2], json.loads(rij[3] or "{}")
+
+    def meld_wijziging(self, nk, aan, ev):
+        """Laat iedereen die het bericht kan zien weten dat het is aangepast of verwijderd."""
+        if aan == "*":
+            ontvangers = [n for n in online if is_bereikbaar(n)]
+        elif aan.startswith("groep:"):
+            ontvangers = list(groepen.get(aan[6:], {}).get("leden", ()))
+        elif aan.startswith("apparaten:"):
+            ontvangers = [nk]
+        else:
+            ontvangers = [aan, nk]
+        for n in ontvangers:
+            stuur_gebeurtenis(n, ev)
+
+    def bewerken(self, nk, data):
+        tekst = data.get("tekst")
+        if not isinstance(tekst, str) or not tekst.strip():
+            raise Fout(400, "Leeg bericht")
+        if len(tekst) > MAX_TEKST:
+            raise Fout(400, "Bericht is te lang (maximaal %d tekens)", MAX_TEKST)
+        bid, aan, soort, extra = self.eigen_bericht(nk, data.get("id"))
+        if soort != "bericht":
+            raise Fout(400, "Alleen tekstberichten kun je aanpassen")
+        extra["bewerkt"] = True
+        db.uitvoeren("UPDATE berichten SET tekst = ?, extra = ? WHERE id = ?", (tekst.strip(), json.dumps(extra), bid))
+        self.meld_wijziging(nk, aan, {"soort": "bericht_gewijzigd", "id": bid, "tekst": tekst.strip(), "bewerkt": True})
+        self.stuur_json(200, {"ok": True})
+
+    def verwijderen(self, nk, data):
+        bid, aan, soort, extra = self.eigen_bericht(nk, data.get("id"))
+        db.uitvoeren("UPDATE berichten SET soort = 'verwijderd', tekst = '', extra = '{}' WHERE id = ?", (bid,))
+        if extra.get("bestand_id") and extra["bestand_id"] in bestanden:
+            f = bestanden.pop(extra["bestand_id"])
+            try:
+                os.remove(f["pad"])
+            except OSError:
+                pass
+        self.meld_wijziging(nk, aan, {"soort": "bericht_gewijzigd", "id": bid, "verwijderd": True})
+        self.stuur_json(200, {"ok": True})
+
+    def groepsgesprek_starten(self, nk, data):
+        gid = (data.get("groep") or "").strip()
+        if not lid_van(nk, "groep:" + gid) or gid not in groepen:
+            raise Fout(403, "Je bent geen lid van deze groep")
+        k = groepsgesprekken.get(gid)
+        if k is None:
+            if in_gesprek(nk):
+                raise Fout(409, "Je bent al in gesprek")
+            groepsgesprekken[gid] = {"deelnemers": {}, "nummers": {}, "tijd": nu(), "door": nk, "volgend": 0}
+            # Alle groepsleden laten weten dat er een groepsgesprek is (niet bij niet storen)
+            for lid in groepen[gid]["leden"]:
+                if lid != nk and lid not in niet_storen:
+                    stuur_gebeurtenis(lid, {"soort": "groepsoproep", "groep": gid, "groep_naam": groepen[gid]["naam"],
+                                            "van": namen.get(nk, nk)})
+            info_bericht(nk, "groep:" + gid, "%s is een groepsgesprek begonnen", namen.get(nk, nk))
+        self.stuur_json(200, {"ok": True, "deelnemers": groepsgesprek_deelnemers(gid)})
 
     def contact(self, nk, data):
         doel = (data.get("naam") or "").strip().lower()
