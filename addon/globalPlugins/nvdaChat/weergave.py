@@ -70,6 +70,7 @@ def teken_golf(gc, w, h, donker=0, t=None):
 
 
 _FONTS = {}
+GEKOZEN = "gekozen"  # wordt bij het starten vertaald
 
 
 def lettertype(grootte=10, vet=False, schuin=False):
@@ -542,9 +543,35 @@ def sym_gesprek(gc, s, kleur):
 	gc.DrawEllipse(s * 0.38, s * 0.38, s * 0.24, s * 0.24)
 
 
+class StilleKnop(wx.Button):
+	"""Knop die alleen een plaatje laat zien, maar voor NVDA wel een naam heeft.
+
+	Met BU_NOTEXT tekent wx de tekst niet, maar het laat dan ook de Windows-tekst leeg, en dan
+	zegt NVDA niets. Daarom zetten we de Windows-tekst er zelf in (die wordt niet getekend)."""
+
+	def __init__(self, parent, label, **kw):
+		super().__init__(parent, label=label, **kw)
+		self.SetLabel(label)
+
+	def SetLabel(self, label):
+		self._naam = label
+		try:
+			super().SetLabel(label)
+		except Exception:
+			pass
+		try:
+			import ctypes
+			ctypes.windll.user32.SetWindowTextW(self.GetHandle(), label)
+		except Exception:
+			pass
+
+	def GetLabel(self):
+		return getattr(self, "_naam", "") or super().GetLabel()
+
+
 def ronde_knop(parent, label, functie, kleur, symbool, grootte=40, symbool_kleur=wx.WHITE):
 	"""Ronde knop zonder zichtbare tekst. De tekst (label) is er wel: NVDA leest hem voor."""
-	k = wx.Button(parent, label=label, style=wx.BU_NOTEXT | wx.BORDER_NONE | wx.BU_EXACTFIT)
+	k = StilleKnop(parent, label, style=wx.BU_NOTEXT | wx.BORDER_NONE | wx.BU_EXACTFIT)
 	k.SetBackgroundColour(parent.GetBackgroundColour())
 	k.SetToolTip(label.replace("&", ""))
 	k._bol = (kleur, symbool, grootte, symbool_kleur)
@@ -574,6 +601,8 @@ def zet_bol(k, kleur=None, symbool=None):
 	except Exception:
 		pass
 	k.SetMinSize((g + 4, g + 4))
+	if isinstance(k, StilleKnop):
+		k.SetLabel(k.GetLabel())
 
 
 def bitmap_tab(tekst, actief, hoogte=30):
@@ -599,7 +628,7 @@ def bitmap_tab(tekst, actief, hoogte=30):
 
 
 def tab_knop(parent, tekst, functie):
-	k = wx.Button(parent, label=tekst, style=wx.BU_NOTEXT | wx.BORDER_NONE | wx.BU_EXACTFIT)
+	k = StilleKnop(parent, tekst, style=wx.BU_NOTEXT | wx.BORDER_NONE | wx.BU_EXACTFIT)
 	k.SetBackgroundColour(parent.GetBackgroundColour())
 	k._tab = tekst
 	zet_tab(k, False)
@@ -614,9 +643,12 @@ def zet_tab(k, actief):
 	except Exception:
 		return
 	try:
-		k.SetBitmapCurrent(bitmap_tab(tekst, True) if not actief else bitmap_tab(tekst, True))
+		k.SetBitmapCurrent(bitmap_tab(tekst, True))
 	except Exception:
 		pass
+	if isinstance(k, StilleKnop):
+		# Voor NVDA: zeg ook welk tabje gekozen is
+		k.SetLabel(k._tab + (" (" + GEKOZEN + ")" if actief else ""))
 
 
 def donker_veld(ctrl):

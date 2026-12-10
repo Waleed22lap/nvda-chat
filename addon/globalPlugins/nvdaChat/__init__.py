@@ -236,6 +236,7 @@ class ChatVenster(wx.Dialog):
 		self.opname_chat = None
 		self.antwoord_op = None  # bericht waarop je antwoordt
 		from . import iconen, weergave as wg
+		wg.GEKOZEN = _("gekozen")
 		self.iconen = iconen
 		self.wg = wg
 		self._chat_items = []
