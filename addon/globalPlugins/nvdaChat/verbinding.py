@@ -335,7 +335,7 @@ class Verbinding:
 					self._start_sessie()
 					self.verbonden = True
 					if eerste_keer:
-						self.bij_status(_("Verbonden met Patron Chat als %s") % self.naam)
+						pass  # niet meer hardop melden bij het starten
 						eerste_keer = False
 					wacht = 2
 				antwoord = self._get(

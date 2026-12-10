@@ -186,31 +186,36 @@ class Vervagen:
 
 
 class GolvendeAchtergrond:
-	"""Bewegende achtergrond in rood, blauw en geel: kleuren die golven en een glans die eroverheen schuift.
+	"""Bewegende achtergrond in rood, blauw en geel (golven en een glans).
 
-	We tekenen zelf, dus het werkt ook als Windows op hoog contrast staat. Rustig tempo (ongeveer
-	15 beelden per seconde) zodat NVDA er niet traag van wordt; alleen de achtergrond wordt opnieuw
-	getekend, de lijsten en knoppen niet.
+	We tekenen zelf, dus het werkt ook als Windows op hoog contrast staat. Ongeveer 12 beelden per
+	seconde, zodat NVDA er niet traag van wordt. 'mee' zijn getekende lijsten die ook mee bewegen.
 	"""
 
-	ROOD = (215, 35, 60)
-	BLAUW = (35, 85, 215)
-	GEEL = (245, 195, 35)
-
-	def __init__(self, venster, ms=66):
+	def __init__(self, venster, ms=85, mee=()):
 		self.venster = venster
-		self.begin = __import__("time").time()
+		self.mee = list(mee)
 		try:
 			venster.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-			venster.SetWindowStyleFlag(venster.GetWindowStyleFlag() | wx.CLIP_CHILDREN)
 		except Exception:
 			return
 		venster.Bind(wx.EVT_PAINT, self._teken)
 		venster.Bind(wx.EVT_SIZE, lambda e: (venster.Refresh(False), e.Skip()))
 		self.timer = wx.Timer(venster)
-		venster.Bind(wx.EVT_TIMER, lambda e: venster.Refresh(False), self.timer)
+		venster.Bind(wx.EVT_TIMER, self._tik, self.timer)
 		self.timer.Start(ms)
 		venster.Bind(wx.EVT_WINDOW_DESTROY, self._weg)
+
+	def _tik(self, event):
+		try:
+			if not self.venster.IsShownOnScreen() or self.venster.IsIconized():
+				return
+			self.venster.Refresh(False)
+			for w in self.mee:
+				if w.IsShownOnScreen():
+					w.Refresh(False)
+		except Exception:
+			pass
 
 	def _weg(self, event):
 		if event.GetEventObject() is self.venster:
@@ -220,52 +225,13 @@ class GolvendeAchtergrond:
 				pass
 		event.Skip()
 
-	@staticmethod
-	def _meng(a, b, f):
-		return wx.Colour(*(int(a[i] + (b[i] - a[i]) * f) for i in range(3)))
-
 	def _teken(self, event):
-		import math
-		import time
+		from .weergave import teken_golf
 		dc = wx.AutoBufferedPaintDC(self.venster)
 		w, h = self.venster.GetClientSize()
 		gc = wx.GraphicsContext.Create(dc)
-		if not gc or w <= 0 or h <= 0:
-			return
-		t = time.time() - self.begin
-		# Drie kleuren die langzaam in elkaar overvloeien en van plek wisselen
-		f1 = (math.sin(t * 0.6) + 1) / 2
-		f2 = (math.sin(t * 0.6 + 2.1) + 1) / 2
-		f3 = (math.sin(t * 0.6 + 4.2) + 1) / 2
-		c1 = self._meng(self.ROOD, self.BLAUW, f1)
-		c2 = self._meng(self.BLAUW, self.GEEL, f2)
-		c3 = self._meng(self.GEEL, self.ROOD, f3)
-		stops = wx.GraphicsGradientStops(c1, c3)
-		stops.Add(c2, 0.5 + 0.25 * math.sin(t * 0.8))
-		hoek = t * 0.15
-		dx, dy = math.cos(hoek) * w * 0.6, math.sin(hoek) * h * 0.6
-		gc.SetBrush(gc.CreateLinearGradientBrush(w / 2 - dx, h / 2 - dy, w / 2 + dx, h / 2 + dy, stops))
-		gc.SetPen(wx.TRANSPARENT_PEN)
-		gc.DrawRectangle(0, 0, w, h)
-		# Twee doorzichtige golven die over het scherm rollen
-		for laag, (snel, hoogte, kleur) in enumerate(((1.1, 0.62, (255, 255, 255, 45)), (0.7, 0.74, (0, 0, 0, 40)))):
-			p = gc.CreatePath()
-			p.MoveToPoint(0, h)
-			stappen = 24
-			for i in range(stappen + 1):
-				x = w * i / stappen
-				y = h * hoogte + math.sin(x / w * 6.28 * 1.5 + t * snel + laag) * h * 0.06
-				p.AddLineToPoint(x, y)
-			p.AddLineToPoint(w, h)
-			p.CloseSubpath()
-			gc.SetBrush(wx.Brush(wx.Colour(*kleur)))
-			gc.FillPath(p)
-		# Glans die schuin over het venster schuift
-		pos = ((t * 0.25) % 1.6 - 0.3) * w
-		glans = wx.GraphicsGradientStops(wx.Colour(255, 255, 255, 0), wx.Colour(255, 255, 255, 0))
-		glans.Add(wx.Colour(255, 255, 255, 70), 0.5)
-		gc.SetBrush(gc.CreateLinearGradientBrush(pos - w * 0.15, 0, pos + w * 0.15, 0, glans))
-		gc.DrawRectangle(0, 0, w, h)
+		if gc and w > 0 and h > 0:
+			teken_golf(gc, w, h)
 
 
 def maak_label_mooi(label, kop=False):
