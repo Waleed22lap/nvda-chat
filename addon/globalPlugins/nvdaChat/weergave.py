@@ -208,7 +208,16 @@ class _Weergave(wx.Window):
 		gc = wx.GraphicsContext.Create(dc)
 		if not gc or w <= 0 or h <= 0:
 			return
-		teken_golf(gc, w, h, donker=self.DONKER)
+		try:
+			if not getattr(self, "_zonder_golf", False):
+				teken_golf(gc, w, h, donker=self.DONKER)
+			else:
+				raise RuntimeError
+		except Exception:
+			self._zonder_golf = True
+			gc.SetPen(wx.TRANSPARENT_PEN)
+			gc.SetBrush(wx.Brush(KAART))
+			gc.DrawRectangle(0, 0, w, h)
 		self._posities = self.bereken(gc, w)
 		sel = self.bron.GetSelection()
 		sel = None if sel == wx.NOT_FOUND else sel

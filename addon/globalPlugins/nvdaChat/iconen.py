@@ -188,50 +188,90 @@ class Vervagen:
 class GolvendeAchtergrond:
 	"""Bewegende achtergrond in rood, blauw en geel (golven en een glans).
 
-	We tekenen zelf, dus het werkt ook als Windows op hoog contrast staat. Ongeveer 12 beelden per
-	seconde, zodat NVDA er niet traag van wordt. 'mee' zijn getekende lijsten die ook mee bewegen.
+	Veilig gemaakt: gaat er bij het tekenen iets mis, dan stopt de animatie meteen (geen foutmeldingen
+	achter elkaar). Alleen de rand van het venster beweegt vaak; de getekende lijsten worden alleen
+	opnieuw getekend als er iets verandert (of rustig eens per seconde), zodat NVDA snel blijft.
 	"""
 
-	def __init__(self, venster, ms=85, mee=()):
+	def __init__(self, venster, ms=100, mee=()):
 		self.venster = venster
 		self.mee = list(mee)
+		self.aan = True
+		self.tik = 0
+		self._handtekening = {}
 		try:
 			venster.SetBackgroundStyle(wx.BG_STYLE_PAINT)
 		except Exception:
+			self.aan = False
 			return
 		venster.Bind(wx.EVT_PAINT, self._teken)
-		venster.Bind(wx.EVT_SIZE, lambda e: (venster.Refresh(False), e.Skip()))
+		venster.Bind(wx.EVT_SIZE, self._grootte)
 		self.timer = wx.Timer(venster)
-		venster.Bind(wx.EVT_TIMER, self._tik, self.timer)
+		venster.Bind(wx.EVT_TIMER, self._tik_veilig, self.timer)
 		self.timer.Start(ms)
 		venster.Bind(wx.EVT_WINDOW_DESTROY, self._weg)
 
-	def _tik(self, event):
+	def stop(self):
+		self.aan = False
 		try:
-			if not self.venster.IsShownOnScreen() or self.venster.IsIconized():
-				return
-			self.venster.Refresh(False)
-			for w in self.mee:
-				if w.IsShownOnScreen():
-					w.Refresh(False)
+			self.timer.Stop()
 		except Exception:
 			pass
 
+	def _grootte(self, event):
+		event.Skip()
+		try:
+			self.venster.Refresh(False)
+		except Exception:
+			pass
+
+	def _tik_veilig(self, event):
+		if not self.aan:
+			return
+		try:
+			self._tik()
+		except Exception:
+			self.stop()
+
+	def _tik(self):
+		v = self.venster
+		if not v or not v.IsShownOnScreen() or v.IsIconized() or not v.IsActive():
+			return  # niet tekenen als je het venster niet gebruikt: scheelt NVDA werk
+		self.tik += 1
+		v.RefreshRect(self._rand_rect(), False) if hasattr(self, "_rand_rect") else v.Refresh(False)
+		for w in self.mee:
+			if not w.IsShownOnScreen():
+				continue
+			bron = getattr(w, "bron", None)
+			hand = (bron.GetCount(), bron.GetSelection(), wx.Window.FindFocus() is bron) if bron else None
+			if hand != self._handtekening.get(id(w)) or self.tik % 10 == 0:
+				self._handtekening[id(w)] = hand
+				w.Refresh(False)
+
 	def _weg(self, event):
 		if event.GetEventObject() is self.venster:
-			try:
-				self.timer.Stop()
-			except Exception:
-				pass
+			self.stop()
 		event.Skip()
 
 	def _teken(self, event):
-		from .weergave import teken_golf
 		dc = wx.AutoBufferedPaintDC(self.venster)
-		w, h = self.venster.GetClientSize()
-		gc = wx.GraphicsContext.Create(dc)
-		if gc and w > 0 and h > 0:
-			teken_golf(gc, w, h)
+		if not self.aan:
+			dc.SetBackground(wx.Brush(wx.Colour(20, 20, 28)))
+			dc.Clear()
+			return
+		try:
+			from .weergave import teken_golf
+			w, h = self.venster.GetClientSize()
+			gc = wx.GraphicsContext.Create(dc)
+			if gc and w > 0 and h > 0:
+				teken_golf(gc, w, h)
+		except Exception:
+			try:
+				from logHandler import log
+				log.warning("Patron Chat: achtergrond tekenen lukt niet, animatie uit", exc_info=True)
+			except Exception:
+				pass
+			self.stop()
 
 
 def maak_label_mooi(label, kop=False):
