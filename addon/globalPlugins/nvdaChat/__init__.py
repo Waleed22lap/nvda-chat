@@ -250,6 +250,11 @@ class ChatVenster(wx.Dialog):
 			("telefoon", _("Mijn telefoon (bestanden delen)")),
 		]
 		self.weergave = "chats"
+		self.pagina = "home"
+		self.titel_home = wx.StaticText(self, label=" Patron Chat ")
+		tf = self.titel_home.GetFont()
+		tf.SetPointSize(tf.GetPointSize() + 8)
+		self.titel_home.SetFont(tf.Bold())
 		lb_menu = label(_("&Menu"))
 		self.menu = wx.Choice(self, choices=[t for _k, t in self.weergaven])
 		self.menu.SetSelection(0)
@@ -263,8 +268,13 @@ class ChatVenster(wx.Dialog):
 		self.chatlijst = wx.ListBox(self, choices=[])
 		self.chatlijst.Bind(wx.EVT_LISTBOX, self.bij_chat_gekozen)
 		self.chatlijst.Bind(wx.EVT_CONTEXT_MENU, self.bij_chatmenu)
+		self.chatlijst.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.open_chat())
+		# Op het hoofdscherm: nieuw
+		k_nieuw = knop(_("Nieuwe c&hat..."), self.bij_nieuwe_chat)
+		k_groep = knop(_("Nieuwe &groep..."), self.bij_nieuwe_groep)
 
-		# Rechterkant: het gesprek
+		# Het chatscherm (zie je pas als je een chat opent)
+		self.knop_terug = knop(_("Te&rug naar chats"), lambda e: self.toon_hoofdscherm())
 		self.kop = wx.StaticText(self, label=_("Kies een chat"))
 		kopfont = self.kop.GetFont()
 		kopfont.SetPointSize(kopfont.GetPointSize() + 3)
@@ -291,9 +301,6 @@ class ChatVenster(wx.Dialog):
 		k_zoeken = knop(_("&Doorzoeken..."), lambda e: self.bij_zoeken())
 		k_opties = knop(_("Op&ties..."), self.bij_chatmenu)
 		self.knop_gesprek = knop(_("Naar het gesprek (&W)"), lambda e: self.plugin.script_gesprekTonen(None))
-		# Onder de chatlijst: nieuw
-		k_nieuw = knop(_("Nieuwe c&hat..."), self.bij_nieuwe_chat)
-		k_groep = knop(_("Nieuwe &groep..."), self.bij_nieuwe_groep)
 		# Onderste balk
 		self.knop_niet_storen = knop(_("Niet stor&en aanzetten"), lambda e: self.plugin.zet_niet_storen(not conf()["nietStoren"]))
 		k_sluiten = knop(_("&Sluiten"), lambda e: self.Close(), id=wx.ID_CLOSE)
@@ -302,16 +309,18 @@ class ChatVenster(wx.Dialog):
 		for k, naam in (
 			(k_versturen, "versturen"), (k_bestand, "bestand"), (self.knop_opnemen, "microfoon"),
 			(k_bellen, "bellen"), (k_zoeken, "zoeken"), (k_opties, "opties"), (self.knop_gesprek, "gesprek"),
-			(k_nieuw, "nieuw"), (k_groep, "groep"), (self.knop_niet_storen, "maan"),
+			(k_nieuw, "nieuw"), (k_groep, "groep"), (self.knop_niet_storen, "maan"), (self.knop_terug, "terug"),
 		):
 			iconen.zet(k, naam)
 		for lb in labels:
 			iconen.maak_label_mooi(lb)
 		iconen.maak_label_mooi(self.kop, kop=True)
+		iconen.maak_label_mooi(self.titel_home, kop=True)
 		self._achtergrond = iconen.GolvendeAchtergrond(self)
 
 		# ---- Opmaak ----
 		links = wx.BoxSizer(wx.VERTICAL)
+		links.Add(self.titel_home, 0, wx.BOTTOM, RAND * 2)
 		for lb, ctrl in ((lb_menu, self.menu), (lb_zoek, self.zoek)):
 			links.Add(lb, 0, wx.BOTTOM, 2)
 			links.Add(ctrl, 0, wx.EXPAND | wx.BOTTOM, RAND)
@@ -324,6 +333,7 @@ class ChatVenster(wx.Dialog):
 
 		rechts = wx.BoxSizer(wx.VERTICAL)
 		koprij = wx.BoxSizer(wx.HORIZONTAL)
+		koprij.Add(self.knop_terug, 0, wx.RIGHT, RAND)
 		koprij.Add(self.kop, 1, wx.ALIGN_CENTER_VERTICAL)
 		for k in (self.knop_gesprek, k_bellen, k_zoeken, k_opties):
 			koprij.Add(k, 0, wx.LEFT, 4)
@@ -342,9 +352,9 @@ class ChatVenster(wx.Dialog):
 		rechts.Add(invoerrij, 0, wx.EXPAND)
 
 		midden = wx.BoxSizer(wx.HORIZONTAL)
-		midden.Add(links, 0, wx.EXPAND | wx.RIGHT, RAND * 2)
+		midden.Add(links, 1, wx.EXPAND)
 		midden.Add(rechts, 1, wx.EXPAND)
-		self.chatlijst.SetMinSize(self.FromDIP(wx.Size(290, -1)))
+		self.links_sizer, self.rechts_sizer = links, rechts
 
 		onder = wx.BoxSizer(wx.HORIZONTAL)
 		onder.Add(self.knop_niet_storen, 0)
@@ -371,6 +381,7 @@ class ChatVenster(wx.Dialog):
 		self.werk_gesprekknop_bij()
 		self.werk_niet_storen_bij()
 		self.werk_invoerknop_bij()
+		self.toon_hoofdscherm(focus=False)
 		self.vul_chats()
 		if self.sleutels:
 			start = 0
@@ -474,6 +485,9 @@ class ChatVenster(wx.Dialog):
 			self.antwoord_op = None
 			ui.message(_("Antwoorden geannuleerd"))
 			return
+		if toets == wx.WXK_ESCAPE and self.pagina == "chat":
+			self.toon_hoofdscherm()
+			return
 		if ctrl and toets == ord("F"):
 			self.bij_zoeken()
 			return
@@ -510,9 +524,53 @@ class ChatVenster(wx.Dialog):
 				if self.weergave == "oproepen" and 0 <= sel < len(self.namen_in_lijst):
 					self.plugin.bel(self.namen_in_lijst[sel])
 				else:
-					self.invoer.SetFocus()
+					self.open_chat()
 				return
 		event.Skip()
+
+	# ---- twee schermen: hoofdscherm (chats kiezen) en chatscherm (berichten, bellen) ----
+	def toon_hoofdscherm(self, focus=True):
+		self.pagina = "home"
+		self.Freeze()
+		try:
+			self.rechts_sizer.ShowItems(False)
+			self.links_sizer.ShowItems(True)
+			self.Layout()
+		finally:
+			self.Thaw()
+		self.Refresh(False)
+		self._overgang = self.iconen.Vervagen(self, stappen=5, vanaf=150)  # zachte overgang
+		if focus:
+			self.chatlijst.SetFocus()
+
+	def toon_chatscherm(self):
+		self.pagina = "chat"
+		self.Freeze()
+		try:
+			self.links_sizer.ShowItems(False)
+			self.rechts_sizer.ShowItems(True)
+			# Knoppen die alleen soms horen te bestaan, weer goed zetten
+			self.knop_gesprek.Show(False)
+			self.knop_versturen.Show(False)
+			self.knop_opnemen.Show(True)
+			self.werk_gesprekknop_bij()
+			self.werk_invoerknop_bij()
+			self.Layout()
+		finally:
+			self.Thaw()
+		self.Refresh(False)
+		self._overgang = self.iconen.Vervagen(self, stappen=5, vanaf=150)  # zachte overgang
+
+	def open_chat(self, naar_invoer=False):
+		"""Enter op een chat in het hoofdscherm: het chatscherm openen."""
+		sel = self.chatlijst.GetSelection()
+		if 0 <= sel < len(self.sleutels) and self.sleutels[sel] != self.huidige:
+			self.kies_chat(self.sleutels[sel])
+		if not self.huidige:
+			ui.message(_("Kies eerst een chat"))
+			return
+		self.toon_chatscherm()
+		(self.invoer if naar_invoer or not self.lijst.GetCount() else self.lijst).SetFocus()
 
 	def kies_chat(self, sleutel):
 		if sleutel != self.huidige:
@@ -668,6 +726,7 @@ class ChatVenster(wx.Dialog):
 				self.lijst.SetSelection(i)
 				break
 		self.toon_berichttekst()
+		self.toon_chatscherm()
 		self.lijst.SetFocus()
 
 	def ververs_bericht(self, b):
@@ -986,7 +1045,7 @@ class ChatVenster(wx.Dialog):
 			if sleutel in self.sleutels:
 				self.chatlijst.SetSelection(self.sleutels.index(sleutel))
 			self.kies_chat(sleutel)
-			self.invoer.SetFocus()
+			self.open_chat(naar_invoer=True)
 		dlg.Destroy()
 
 	def bij_nieuwe_groep(self, event):
@@ -2853,7 +2912,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			gui.mainFrame.prePopup()
 			self.venster.Raise()
 			gui.mainFrame.postPopup()
-			self.venster.chatlijst.SetFocus()
+			if self.venster.pagina == "chat":
+				self.venster.lijst.SetFocus()
+			else:
+				self.venster.chatlijst.SetFocus()
 			if gesprek:
 				ui.message(_("Chatvenster. Je bent nog in gesprek: druk nog eens op NVDA+Shift+M om terug te gaan naar het gesprek."))
 			return

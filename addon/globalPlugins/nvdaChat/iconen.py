@@ -132,7 +132,15 @@ def _opname(gc, s):
 	gc.DrawEllipse(s * 0.18, s * 0.18, s * 0.64, s * 0.64)
 
 
+def _terug(gc, s):
+	gc.SetPen(wx.Pen(DONKER, max(2, int(s * 0.12))))
+	gc.StrokeLine(s * 0.20, s * 0.5, s * 0.85, s * 0.5)
+	gc.StrokeLine(s * 0.20, s * 0.5, s * 0.48, s * 0.22)
+	gc.StrokeLine(s * 0.20, s * 0.5, s * 0.48, s * 0.78)
+
+
 TEKENINGEN = {
+	"terug": _terug,
 	"opname": _opname,
 	"versturen": _versturen, "bellen": _bellen, "microfoon": _microfoon, "bestand": _bestand,
 	"zoeken": _zoeken, "opties": _opties, "nieuw": _nieuw, "groep": _groep, "maan": _maan, "gesprek": _gesprek,
@@ -152,14 +160,15 @@ def zet(knop, naam, grootte=16):
 class Vervagen:
 	"""Laat een venster zacht verschijnen (van doorzichtig naar zichtbaar, ongeveer 0,2 seconde)."""
 
-	def __init__(self, venster, stappen=8, ms=25):
+	def __init__(self, venster, stappen=8, ms=25, vanaf=0):
 		self.venster = venster
 		self.stap = 0
 		self.stappen = stappen
+		self.vanaf = vanaf
 		try:
 			if not venster.CanSetTransparent():
 				return
-			venster.SetTransparent(0)
+			venster.SetTransparent(vanaf)
 		except Exception:
 			return
 		self.timer = wx.Timer(venster)
@@ -169,7 +178,7 @@ class Vervagen:
 	def _tik(self, event):
 		self.stap += 1
 		try:
-			self.venster.SetTransparent(min(255, int(255 * self.stap / self.stappen)))
+			self.venster.SetTransparent(min(255, int(self.vanaf + (255 - self.vanaf) * self.stap / self.stappen)))
 		except Exception:
 			self.stap = self.stappen
 		if self.stap >= self.stappen:
