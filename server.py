@@ -1459,11 +1459,24 @@ BESCHERMDE_NAMEN = ("patron", "saad")
 
 
 def is_beschermde_naam(naam):
-    """'Patron' en 'Saad' zijn van ons: nieuwe accounts mogen die woorden niet in hun naam hebben
-    (ook niet als 'P a t r o n' of 'patr0n'). Bestaande accounts blijven gewoon werken."""
+    """'Patron' en 'Saad' zijn van ons: nieuwe accounts mogen die niet als los woord in hun naam hebben.
+    Niet toegestaan: 'Patron', 'Amir Patron', 'ali-patron', 'mo_saad', 'P a t r o n', 'patr0n'.
+    Wel toegestaan: als het in een ander woord zit, zoals 'Saadia' of 'Patronaat'."""
     t = naam.lower().translate(str.maketrans("0134@$5", "oieaass"))
-    t = "".join(c for c in t if c.isalnum())
-    return any(w in t for w in BESCHERMDE_NAMEN)
+    delen = [d for d in re.split(r"[^a-z0-9]+", t) if d]
+    # Losse letters ('p a t r o n') weer aan elkaar plakken
+    woorden, letters = [], ""
+    for d in delen:
+        if len(d) == 1:
+            letters += d
+        else:
+            if letters:
+                woorden.append(letters)
+                letters = ""
+            woorden.append(d)
+    if letters:
+        woorden.append(letters)
+    return any(w in BESCHERMDE_NAMEN for w in woorden)
 
 
 def addon_versie_van_bestand(pad):
