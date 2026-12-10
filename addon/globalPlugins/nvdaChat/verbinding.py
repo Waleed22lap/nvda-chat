@@ -1,4 +1,4 @@
-"""NVDA Chat - verbinding met de server (versie 2).
+"""Patron Chat - verbinding met de server (versie 2).
 
 Gebruikt geen NVDA-onderdelen, zodat het ook los getest kan worden.
 Alle netwerkverkeer loopt in achtergrondthreads.
@@ -320,7 +320,7 @@ class Verbinding:
 					self._start_sessie()
 					self.verbonden = True
 					if eerste_keer:
-						self.bij_status(_("Verbonden met NVDA Chat als %s") % self.naam)
+						self.bij_status(_("Verbonden met Patron Chat als %s") % self.naam)
 						eerste_keer = False
 					wacht = 2
 				antwoord = self._get(

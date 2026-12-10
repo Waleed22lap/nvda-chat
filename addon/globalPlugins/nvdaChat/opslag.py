@@ -1,4 +1,4 @@
-"""NVDA Chat - chats en berichten bewaren op je eigen computer.
+"""Patron Chat - chats en berichten bewaren op je eigen computer.
 
 Per account één bestand met alle chats. Chat-sleutels:
   "*"            de openbare chat (Iedereen)
@@ -18,6 +18,8 @@ def chat_van_bericht(b, eigen_naam_klein):
 	aan = b.get("aan", "*")
 	if aan == "*" or aan.startswith("groep:"):
 		return aan
+	if aan == "apparaten" or aan.startswith("apparaten:"):
+		return "apparaten"  # tussen je eigen telefoon en laptop
 	van = (b.get("van") or "").lower()
 	return aan if van == eigen_naam_klein else van
 

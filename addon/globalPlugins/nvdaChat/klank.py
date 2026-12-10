@@ -1,4 +1,4 @@
-"""NVDA Chat - geluid verbeteren, zoals in een studio.
+"""Patron Chat - geluid verbeteren, zoals in een studio.
 
 Voor spraakberichten (na het opnemen) en voor bellen (live):
 - achtergrondruis zachter maken (noise gate)

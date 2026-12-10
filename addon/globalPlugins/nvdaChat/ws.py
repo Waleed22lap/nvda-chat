@@ -1,4 +1,4 @@
-"""NVDA Chat - eenvoudige WebSocket-client (alleen standaardbibliotheek).
+"""Patron Chat - eenvoudige WebSocket-client (alleen standaardbibliotheek).
 
 Wordt gebruikt om tijdens een gesprek live geluid te versturen en te ontvangen.
 """

@@ -1,4 +1,4 @@
-"""NVDA Chat - echte echo-annulering met de ingebouwde Windows "Voice Capture DSP".
+"""Patron Chat - echte echo-annulering met de ingebouwde Windows "Voice Capture DSP".
 
 Dit is dezelfde soort techniek die belprogramma's gebruiken: Windows luistert mee naar
 wat er uit je luidsprekers komt (de ander, maar ook NVDA) en haalt dat uit het geluid

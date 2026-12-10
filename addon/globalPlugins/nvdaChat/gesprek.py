@@ -1,4 +1,4 @@
-# NVDA Chat - spraakgesprekken: het gespreksvenster en de logica van één gesprek.
+# Patron Chat - spraakgesprekken: het gespreksvenster en de logica van één gesprek.
 
 import threading
 import time
@@ -185,7 +185,7 @@ class GesprekVenster(wx.Dialog):
 			except ServerFout as e:
 				wx.CallAfter(self.eindig, _("Bellen lukt niet: %s") % e.melding)
 			except Exception:
-				log.debugWarning("NVDA Chat: bellen mislukt", exc_info=True)
+				log.debugWarning("Patron Chat: bellen mislukt", exc_info=True)
 				wx.CallAfter(self.eindig, _("Bellen lukt niet: geen verbinding met de server"))
 
 		threading.Thread(target=werk, daemon=True).start()
@@ -224,7 +224,7 @@ class GesprekVenster(wx.Dialog):
 			except ServerFout as e:
 				wx.CallAfter(self.eindig, _("Opnemen lukt niet: %s") % e.melding)
 			except Exception:
-				log.debugWarning("NVDA Chat: opnemen mislukt", exc_info=True)
+				log.debugWarning("Patron Chat: opnemen mislukt", exc_info=True)
 				wx.CallAfter(self.ophangen, melding=_("Het gesprek kon niet starten: geen verbinding"))
 
 		threading.Thread(target=werk, daemon=True).start()
@@ -257,7 +257,7 @@ class GesprekVenster(wx.Dialog):
 		try:
 			self._start_geluid()
 		except Exception:
-			log.debugWarning("NVDA Chat: geluid starten mislukt", exc_info=True)
+			log.debugWarning("Patron Chat: geluid starten mislukt", exc_info=True)
 			wx.CallAfter(self.ophangen, melding=_("Het gesprek kon niet starten"))
 
 	def _start_geluid(self):
@@ -289,7 +289,7 @@ class GesprekVenster(wx.Dialog):
 					self.echo_soort = ""
 					break
 				except Exception:
-					log.debugWarning("NVDA Chat: Windows echo-annulering op %d Hz lukt niet" % rate, exc_info=True)
+					log.debugWarning("Patron Chat: Windows echo-annulering op %d Hz lukt niet" % rate, exc_info=True)
 			if self.mic is None:
 				# 2e keus: eenvoudige echo-onderdrukking (om de beurt praten).
 				self.onderdrukker = audio.EchoOnderdrukker(self.speaker)
@@ -380,7 +380,7 @@ class GesprekVenster(wx.Dialog):
 				synthDriverHandler.synthDoneSpeaking.unregister(self._bij_nvda_klaar)
 				self._spraak_hooks = False
 		except Exception:
-			log.debugWarning("NVDA Chat: kan NVDA-spraak niet volgen", exc_info=True)
+			log.debugWarning("Patron Chat: kan NVDA-spraak niet volgen", exc_info=True)
 
 	def _ontvang(self, data):
 		sp = self.speaker
@@ -446,7 +446,7 @@ class GesprekVenster(wx.Dialog):
 				deler.start()
 				wx.CallAfter(self._delen_gestart, deler)
 			except Exception:
-				log.debugWarning("NVDA Chat: geluid delen lukt niet", exc_info=True)
+				log.debugWarning("Patron Chat: geluid delen lukt niet", exc_info=True)
 				wx.CallAfter(self._delen_mislukt)
 
 		threading.Thread(target=werk, daemon=True).start()
@@ -518,7 +518,7 @@ class GesprekVenster(wx.Dialog):
 				try:
 					ding.stop()
 				except Exception:
-					log.debugWarning("NVDA Chat: geluid stoppen mislukt", exc_info=True)
+					log.debugWarning("Patron Chat: geluid stoppen mislukt", exc_info=True)
 		if ws:
 			ws.sluit()
 

@@ -1,4 +1,4 @@
-# NVDA Chat - opnemen en afspelen van spraakberichten.
+# Patron Chat - opnemen en afspelen van spraakberichten.
 # Gebruikt Windows MCI (winmm.dll), dus er zijn geen extra pakketten nodig.
 # Let op: roep deze functies alleen aan vanuit de hoofdthread van NVDA (de wx-thread).
 

@@ -1,4 +1,4 @@
-"""NVDA Chat - live geluid voor spraakgesprekken.
+"""Patron Chat - live geluid voor spraakgesprekken.
 
 Microfoon en luidspreker via Windows winmm (waveIn / waveOut), zonder extra pakketten.
 Geluid: 22,05 kHz mono 16 bit (hoge kwaliteit, 44 kB per seconde per richting).

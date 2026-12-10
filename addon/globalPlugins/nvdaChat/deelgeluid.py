@@ -1,4 +1,4 @@
-# NVDA Chat - geluid delen tijdens een gesprek.
+# Patron Chat - geluid delen tijdens een gesprek.
 # Neemt het geluid van de computer op (muziek, video, een programma), behalve het geluid van NVDA zelf.
 # NVDA's eigen geluid (spraak en de stem van de ander in het gesprek) wordt uitgesloten, zodat de ander
 # zichzelf niet terug hoort en jouw NVDA-spraak niet meekrijgt.

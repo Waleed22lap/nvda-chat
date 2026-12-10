@@ -1,5 +1,5 @@
-# NVDA Chat - vertalingen.
-# De teksten in de code zijn Nederlands. De taal kies je in de instellingen van NVDA Chat:
+# Patron Chat - vertalingen.
+# De teksten in de code zijn Nederlands. De taal kies je in de instellingen van Patron Chat:
 # automatisch (zoals NVDA), Nederlands, Engels of Arabisch.
 # Bij automatisch: is er geen vertaling voor de taal van NVDA, dan gebruiken we Engels.
 
@@ -12,7 +12,7 @@ _vertaling = None
 
 
 def gekozen_taal():
-	"""De taal uit de instellingen van NVDA Chat ('auto', 'nl', 'en' of 'ar')."""
+	"""De taal uit de instellingen van Patron Chat ('auto', 'nl', 'en' of 'ar')."""
 	try:
 		import config
 		taal = str(config.conf["nvdaChat"]["taal"])

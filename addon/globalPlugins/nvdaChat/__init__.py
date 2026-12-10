@@ -1,4 +1,4 @@
-# NVDA Chat 2 - berichten, bestanden, spraakberichten en bellen met andere NVDA-gebruikers.
+# Patron Chat 2 - berichten, bestanden, spraakberichten en bellen met andere NVDA-gebruikers.
 
 import json
 import os
@@ -29,7 +29,7 @@ from .verbinding import (
 
 from .vertaling import _  # noqa: E402  (Engels als reservetaal)
 
-CATEGORIE = "NVDA Chat"
+CATEGORIE = "Patron Chat"
 STANDAARD_SERVER = "https://nvda-chat.onrender.com"
 
 config.conf.spec["nvdaChat"] = {
@@ -159,6 +159,8 @@ def _regel_in_chat(b):
 def chat_soort(sleutel):
 	if sleutel == "*":
 		return "iedereen"
+	if sleutel == "apparaten":
+		return "apparaten"
 	if sleutel.startswith("groep:"):
 		return "groep"
 	return "persoon"
@@ -170,7 +172,7 @@ def chat_soort(sleutel):
 
 class ChatVenster(wx.Dialog):
 	def __init__(self, plugin):
-		super().__init__(gui.mainFrame, title=_("NVDA Chat"))
+		super().__init__(gui.mainFrame, title=_("Patron Chat"))
 		self.plugin = plugin
 		self.huidige = None
 		self.sleutels = []
@@ -183,6 +185,7 @@ class ChatVenster(wx.Dialog):
 		self.weergaven = [
 			("chats", _("Chats")), ("favorieten", _("Favorieten")), ("contacten", _("Contacten")),
 			("groepen", _("Groepen")), ("oproepen", _("Oproepen")), ("geblokkeerd", _("Geblokkeerd")),
+			("telefoon", _("Mijn telefoon (bestanden delen)")),
 		]
 		self.weergave = "chats"
 		self.menu = helper.addLabeledControl(_("&Menu"), wx.Choice, choices=[t for _k, t in self.weergaven])
@@ -279,6 +282,8 @@ class ChatVenster(wx.Dialog):
 				items = [i for i in items if chat_soort(i["sleutel"]) == "groep"]
 			elif self.weergave == "geblokkeerd":
 				items = [i for i in items if i["sleutel"] in p.geblokkeerd]
+			elif self.weergave == "telefoon":
+				items = [i for i in items if i["sleutel"] == "apparaten"]
 		if zoekwoord:
 			items = [i for i in items if zoekwoord in i["naam"].lower()]
 			items.sort(key=lambda i: not i["naam"].lower().startswith(zoekwoord))
@@ -310,6 +315,9 @@ class ChatVenster(wx.Dialog):
 		if self.sleutels:
 			self.chatlijst.SetSelection(0)
 			self.kies_chat(self.sleutels[0])
+		if self.weergave == "telefoon":
+			self.plugin.telefoonlink_kopieren(uitleg=True)
+			return
 		n = len(self.sleutels)
 		leeg = {
 			"chats": _("Nog geen chats"), "favorieten": _("Je hebt nog geen favorieten. Markeer iemand als favoriet via Chat-opties."),
@@ -321,7 +329,7 @@ class ChatVenster(wx.Dialog):
 	def werk_niet_storen_bij(self):
 		aan = conf()["nietStoren"]
 		self.knop_niet_storen.SetLabel(_("Niet stor&en uitzetten") if aan else _("Niet stor&en aanzetten"))
-		self.SetTitle(_("NVDA Chat (niet storen)") if aan else _("NVDA Chat"))
+		self.SetTitle(_("Patron Chat (niet storen)") if aan else _("Patron Chat"))
 
 	def bij_chat_gekozen(self, event):
 		sel = self.chatlijst.GetSelection()
@@ -475,19 +483,23 @@ class ChatVenster(wx.Dialog):
 			item(_("Lid verwijderen..."), lambda: p.lid_verwijderen(gid, self))
 			item(_("Groep hernoemen..."), lambda: p.groep_hernoemen(gid, self))
 			item(_("Groep verlaten..."), lambda: p.groep_verlaten(gid, self))
+		if soort == "apparaten":
+			item(_("Link voor je telefoon kopiëren"), lambda: p.telefoonlink_kopieren(uitleg=True))
 		if sleutel in p.vastgemaakt():
 			item(_("Losmaken"), lambda: p.maak_vast(sleutel, False))
 		else:
 			item(_("Vastmaken bovenaan (maximaal 5)"), lambda: p.maak_vast(sleutel, True))
-		if sleutel != "*":
+		if sleutel not in ("*", "apparaten"):
 			item(_("Chat verwijderen..."), lambda: p.wis_chat(sleutel, self))
+		elif sleutel == "apparaten":
+			item(_("Geschiedenis wissen..."), lambda: p.wis_chat(sleutel, self))
 		self.PopupMenu(menu)
 		menu.Destroy()
 
 	# ---- versturen ----
 	def bij_typen(self, event):
 		event.Skip()
-		if not self.huidige or self.huidige == "*" or not self.invoer.GetValue():
+		if not self.huidige or self.huidige in ("*", "apparaten") or not self.invoer.GetValue():
 			return
 		nu = time.time()
 		if nu - self._laatst_getypt > 4:
@@ -631,7 +643,7 @@ class ChatVenster(wx.Dialog):
 					from .klank import verbeter_wav
 					verbeter_wav(pad)
 				except Exception:
-					log.debugWarning("NVDA Chat: spraakbericht verbeteren mislukt", exc_info=True)
+					log.debugWarning("Patron Chat: spraakbericht verbeteren mislukt", exc_info=True)
 				wx.CallAfter(self._vraag_versturen, pad, chat, duur)
 
 			threading.Thread(target=werk, daemon=True).start()
@@ -805,7 +817,7 @@ class InlogVenster(wx.Dialog):
 	"""Inloggen (naam en wachtwoord). Met knoppen om een nieuw account te maken of je wachtwoord te herstellen."""
 
 	def __init__(self, parent):
-		super().__init__(parent, title=_("NVDA Chat: inloggen"))
+		super().__init__(parent, title=_("Patron Chat: inloggen"))
 		self.resultaat = None
 		self.stand = "inloggen"   # inloggen, nieuw, vergeten, code
 		self.herstel_wie = ""
@@ -863,10 +875,10 @@ class InlogVenster(wx.Dialog):
 		for rij, label, veld in self.velden:
 			rij.ShowItems(veld in zichtbaar)
 		titels = {
-			"inloggen": _("NVDA Chat: inloggen"),
-			"nieuw": _("NVDA Chat: nieuw account maken"),
-			"vergeten": _("NVDA Chat: wachtwoord vergeten"),
-			"code": _("NVDA Chat: nieuw wachtwoord kiezen"),
+			"inloggen": _("Patron Chat: inloggen"),
+			"nieuw": _("Patron Chat: nieuw account maken"),
+			"vergeten": _("Patron Chat: wachtwoord vergeten"),
+			"code": _("Patron Chat: nieuw wachtwoord kiezen"),
 		}
 		uitleg = {
 			"inloggen": _("Vul je naam en wachtwoord in en kies Inloggen. Nog geen account? Kies Nieuw account maken."),
@@ -1059,7 +1071,7 @@ class OproepenVenster(wx.Dialog):
 # =====================================================================
 
 class ChatInstellingen(SettingsPanel):
-	title = "NVDA Chat"
+	title = "Patron Chat"
 
 	def makeSettings(self, settingsSizer):
 		helper = guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
@@ -1099,7 +1111,7 @@ class ChatInstellingen(SettingsPanel):
 		from .vertaling import TALEN
 		self.talen = list(TALEN)
 		self.taal = helper.addLabeledControl(
-			_("&Taal van NVDA Chat"), wx.Choice,
+			_("&Taal van Patron Chat"), wx.Choice,
 			choices=[_("Automatisch (zoals NVDA)"), "Nederlands", "English", "العربية"],
 		)
 		self.taal.SetSelection(self.talen.index(c["taal"]) if c["taal"] in self.talen else 0)
@@ -1173,7 +1185,7 @@ class ChatInstellingen(SettingsPanel):
 			c["taal"] = nieuwe_taal
 			from .vertaling import herlaad
 			herlaad()
-			wx.CallLater(500, ui.message, _("Taal van NVDA Chat gewijzigd. Vensters die je nu opent, zijn in de nieuwe taal. "
+			wx.CallLater(500, ui.message, _("Taal van Patron Chat gewijzigd. Vensters die je nu opent, zijn in de nieuwe taal. "
 			                                "Herstart NVDA om het overal te zien."))
 		c["beltoon"] = self.beltonen[max(0, self.beltoon.GetSelection())]
 		c["gesprekstonen"] = self.tonensets[max(0, self.gesprekstonen.GetSelection())]
@@ -1305,7 +1317,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def bij_uitgelogd(self):
 		conf()["token"] = ""
 		self.verbinding = None
-		ui.message(_("NVDA Chat: je bent uitgelogd. Druk op NVDA+Shift+M om opnieuw in te loggen."))
+		ui.message(_("Patron Chat: je bent uitgelogd. Druk op NVDA+Shift+M om opnieuw in te loggen."))
 
 	def wachtwoord_wijzigen(self, parent):
 		if not self.verbinding:
@@ -1389,7 +1401,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				if not stil:
 					wx.CallAfter(ui.message, e.melding)
 			except Exception:
-				log.debugWarning("NVDA Chat: verzoek mislukt", exc_info=True)
+				log.debugWarning("Patron Chat: verzoek mislukt", exc_info=True)
 				if not stil:
 					wx.CallAfter(ui.message, _("Geen verbinding met de server"))
 
@@ -1398,6 +1410,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def weergavenaam(self, sleutel):
 		if sleutel == "*":
 			return _("NVDA Community")
+		if sleutel == "apparaten":
+			return _("Mijn telefoon")
 		if sleutel.startswith("groep:"):
 			g = self.groepen.get(sleutel[6:])
 			if g:
@@ -1406,6 +1420,29 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return self.namen[sleutel]
 		c = self.opslag.chats.get(sleutel) if self.opslag else None
 		return c["naam"] if c else sleutel
+
+	def telefoonlink(self):
+		return conf()["server"].rstrip("/") + "/telefoon"
+
+	def telefoonlink_kopieren(self, uitleg=False):
+		"""Zet de link voor de telefoonpagina op het klembord."""
+		link = self.telefoonlink()
+		gelukt = False
+		try:
+			import api
+			gelukt = bool(api.copyToClip(link))
+		except Exception:
+			if wx.TheClipboard.Open():
+				try:
+					gelukt = wx.TheClipboard.SetData(wx.TextDataObject(link))
+				finally:
+					wx.TheClipboard.Close()
+		tekst = (_("Link gekopieerd: %s.") if gelukt else _("Link: %s.")) % link
+		if uitleg:
+			tekst += " " + _("Open deze link op je telefoon, log in met je naam en wachtwoord en zet de pagina als bladwijzer. "
+			                 "Bestanden die je daar kiest, komen hier binnen in de chat Mijn telefoon. "
+			                 "Stuur je in die chat een bestand vanaf de laptop, dan kun je het op je telefoon downloaden.")
+		ui.message(tekst)
 
 	MAX_VAST = 5
 
@@ -1435,7 +1472,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def chat_overzicht(self):
 		if not self.opslag:
 			return []
-		sleutels = set(self.opslag.chats) | {"*"} | set(self.contacten) | {"groep:" + g for g in self.groepen} | self.geblokkeerd
+		sleutels = set(self.opslag.chats) | {"*", "apparaten"} | set(self.contacten) | {"groep:" + g for g in self.groepen} | self.geblokkeerd
 		items = []
 		for s in sleutels:
 			if s.startswith("groep:") and s[6:] not in self.groepen:
@@ -1447,6 +1484,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				delen = [_("groep %s") % naam]
 			elif soort == "iedereen":
 				delen = [_("NVDA Community (openbaar)")]
+			elif soort == "apparaten":
+				delen = [_("Mijn telefoon (bestanden delen tussen telefoon en laptop)")]
 			else:
 				delen = [(_("favoriet") + " " if self.contacten.get(s) else "") + naam]
 				if s in self.geblokkeerd:
@@ -1507,19 +1546,27 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		community_melden = c["communityBinnen"] if venster_open else c["communityBuiten"]
 		for b in lijst:
 			sleutel = chat_van_bericht(b, eigen)
-			if sleutel == "*":
+			if sleutel == "apparaten":
+				if b.get("apparaat") == "telefoon":
+					b["van"] = _("Telefoon")
+				else:
+					b["eigen"] = True  # vanaf (een) laptop gestuurd
+			if sleutel == "apparaten":
+				naam = _("Mijn telefoon")
+			elif sleutel == "*":
 				naam = _("NVDA Community")
 			elif sleutel.startswith("groep:"):
 				naam = b.get("groep_naam") or self.weergavenaam(sleutel)
 			else:
 				naam = b.get("van", sleutel)
-				self.namen[sleutel] = naam
+				if sleutel != "apparaten":
+					self.namen[sleutel] = naam
 			open_ = bool(self.venster and self.venster.is_open(sleutel))
 			if not self.opslag.voeg_toe(sleutel, b, naam, ongelezen=not open_ and b.get("soort") != "info"):
 				continue
 			if self.venster:
 				self.venster.nieuw_bericht(sleutel, b)
-			if b.get("soort") == "info":
+			if b.get("soort") == "info" or b.get("eigen"):
 				continue
 			if sleutel == "*" and not community_melden and not open_:
 				continue  # stil bewaren: niet laten horen
@@ -1541,7 +1588,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if c["geluid"]:
 				effect("bericht")
 			delen = [_("%(aantal)d van %(naam)s") % {"aantal": n, "naam": self.weergavenaam(s)} for s, n in per_chat.items()]
-			ui.message(_("NVDA Chat: je hebt %(aantal)d nieuwe berichten: %(details)s") % {
+			ui.message(_("Patron Chat: je hebt %(aantal)d nieuwe berichten: %(details)s") % {
 				"aantal": sum(per_chat.values()), "details": ", ".join(delen)})
 			return
 		sleutel, b, open_ = laatste_melding
@@ -1715,7 +1762,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			ui.message(_("Je bent niet verbonden met de server"))
 			return
 		naam = os.path.basename(b.get("tekst") or "bestand")
-		vraag = _("Wil je het bestand %(naam)s (%(grootte)s) van %(van)s opslaan in je map Downloads, NVDA Chat?") % {
+		vraag = _("Wil je het bestand %(naam)s (%(grootte)s) van %(van)s opslaan in je map Downloads, Patron Chat?") % {
 			"naam": naam, "grootte": grootte_tekst(b.get("grootte", 0)), "van": b.get("van", "")}
 		icoon = wx.ICON_QUESTION
 		if is_gevaarlijk(naam):
@@ -1724,7 +1771,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			icoon = wx.ICON_WARNING
 		if gui.messageBox(vraag, _("Bestand opslaan"), wx.YES_NO | wx.NO_DEFAULT | icoon, self.venster or gui.mainFrame) != wx.YES:
 			return
-		map_ = os.path.join(os.path.expanduser("~"), "Downloads", "NVDA Chat")
+		map_ = os.path.join(os.path.expanduser("~"), "Downloads", "Patron Chat")
 		os.makedirs(map_, exist_ok=True)
 		basis, ext = os.path.splitext(naam)
 		doel = os.path.join(map_, naam)
@@ -1746,7 +1793,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		threading.Thread(target=werk, daemon=True).start()
 
 	def bestand_openen(self, b):
-		"""Enter op een bestand: openen. Nog niet gedownload? Dan eerst downloaden naar Downloads, NVDA Chat."""
+		"""Enter op een bestand: openen. Nog niet gedownload? Dan eerst downloaden naar Downloads, Patron Chat."""
 		naam = os.path.basename(b.get("tekst") or "bestand")
 		pad = b.get("lokaal_pad")
 		if pad and os.path.exists(pad):
@@ -1762,7 +1809,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			_("Bestand openen"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self.venster or gui.mainFrame,
 		) != wx.YES:
 			return
-		map_ = os.path.join(os.path.expanduser("~"), "Downloads", "NVDA Chat")
+		map_ = os.path.join(os.path.expanduser("~"), "Downloads", "Patron Chat")
 		os.makedirs(map_, exist_ok=True)
 		basis, ext = os.path.splitext(naam)
 		doel = os.path.join(map_, naam)
@@ -1800,11 +1847,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			os.startfile(pad)
 			ui.message(_("%s wordt geopend") % naam)
 		except OSError:
-			ui.message(_("Dit bestand kan niet worden geopend. Het staat in Downloads, map NVDA Chat."))
+			ui.message(_("Dit bestand kan niet worden geopend. Het staat in Downloads, map Patron Chat."))
 
 	def _na_opslaan(self, doel):
 		if gui.messageBox(
-			_("Opgeslagen als %s in Downloads, map NVDA Chat. Wil je de map nu openen?") % os.path.basename(doel),
+			_("Opgeslagen als %s in Downloads, map Patron Chat. Wil je de map nu openen?") % os.path.basename(doel),
 			_("Bestand opgeslagen"), wx.YES_NO | wx.ICON_INFORMATION, self.venster or gui.mainFrame,
 		) == wx.YES:
 			os.startfile(os.path.dirname(doel))
@@ -2199,9 +2246,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		self._update_gevraagd = True
 		if gui.messageBox(
-			_("Er is een nieuwe versie van NVDA Chat: %(nieuw)s (jij hebt %(huidig)s). Wil je hem nu downloaden en installeren?")
+			_("Er is een nieuwe versie van Patron Chat: %(nieuw)s (jij hebt %(huidig)s). Wil je hem nu downloaden en installeren?")
 			% {"nieuw": nieuw, "huidig": huidig},
-			_("Update voor NVDA Chat"), wx.YES_NO | wx.ICON_INFORMATION, gui.mainFrame,
+			_("Update voor Patron Chat"), wx.YES_NO | wx.ICON_INFORMATION, gui.mainFrame,
 		) != wx.YES:
 			return
 		ui.message(_("Update wordt gedownload"))
@@ -2216,13 +2263,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					f.write(r.read())
 				wx.CallAfter(os.startfile, doel)
 			except Exception:
-				log.debugWarning("NVDA Chat: update downloaden mislukt", exc_info=True)
+				log.debugWarning("Patron Chat: update downloaden mislukt", exc_info=True)
 				wx.CallAfter(ui.message, _("Update downloaden is mislukt"))
 
 		threading.Thread(target=werk, daemon=True).start()
 
 	# ---------------------------------------------------------------- sneltoetsen
-	@script(description=_("Opent het chatvenster van NVDA Chat"), category=CATEGORIE, gesture="kb:NVDA+shift+m")
+	@script(description=_("Opent het chatvenster van Patron Chat"), category=CATEGORIE, gesture="kb:NVDA+shift+m")
 	def script_openChat(self, gesture):
 		if not conf()["token"]:
 			wx.CallAfter(self._inloggen_popup)
@@ -2335,6 +2382,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def script_recenteOproepen(self, gesture):
 		wx.CallAfter(self.toon_oproepen)
 
-	@script(description=_("Zoekt nu naar een nieuwe versie van NVDA Chat"), category=CATEGORIE)
+	@script(description=_("Zoekt nu naar een nieuwe versie van Patron Chat"), category=CATEGORIE)
 	def script_zoekUpdate(self, gesture):
 		self.zoek_update(handmatig=True)
