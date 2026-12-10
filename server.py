@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "12"
+VERSIE = "13"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -636,11 +636,10 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/", "/telefoon", "/t"):
                 return self.stuur_pagina()
             if url.path == "/addon/versie":
-                versie = ""
-                if os.path.exists(ADDON_VERSIE_BESTAND):
-                    with open(ADDON_VERSIE_BESTAND, encoding="utf-8") as f:
-                        versie = f.read().strip()
-                return self.stuur_json(200, {"versie": versie, "download": "/addon/download" if os.path.exists(ADDON_BESTAND) else ""})
+                # Altijd de versie van het bestand dat we echt geven. Zo kan een oud bestand
+                # nooit als "nieuwe versie" worden aangeboden (dat gaf eindeloze updates).
+                versie = addon_versie_van_bestand(ADDON_BESTAND)
+                return self.stuur_json(200, {"versie": versie, "download": "/addon/download" if versie else ""})
             if url.path == "/addon/download":
                 return self.stuur_bestand(ADDON_BESTAND, "nvdaChat.nvda-addon")
             if url.path == "/poll":
@@ -1456,10 +1455,36 @@ class Handler(BaseHTTPRequestHandler):
             self.stuur_json(200, {"ok": True, "id": id_, "bestand_id": bid})
 
 
+def addon_versie_van_bestand(pad):
+    """Leest 'version = ...' uit manifest.ini in het .nvda-addon-bestand."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(pad) as z:
+            tekst = z.read("manifest.ini").decode("utf-8", "replace")
+        m = re.search(r"^version\s*=\s*(\S+)", tekst, re.M)
+        return m.group(1).strip("\"'") if m else ""
+    except Exception:
+        return ""
+
+
+def als_getallen(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return (0,)
+
+
+def gewenste_versie():
+    if os.path.exists(ADDON_VERSIE_BESTAND):
+        with open(ADDON_VERSIE_BESTAND, encoding="utf-8") as f:
+            return f.read().strip()
+    return ""
+
+
 def pak_addon_uit():
     """De nieuwste add-on staat als base64-tekst in de repository (addon_bundel.b64)."""
     bundel = os.path.join(MAP, "addon_bundel.b64")
-    if os.path.exists(bundel):
+    if os.path.exists(bundel) and not os.path.exists(ADDON_BESTAND):
         try:
             with open(bundel, encoding="ascii") as f:
                 data = base64.b64decode("".join(f.read().split()))
@@ -1475,23 +1500,48 @@ ADDON_URL = os.environ.get(
 
 
 def haal_addon_op():
-    """Haalt de nieuwste add-on op van GitHub (releases), zodat /addon/download hem kan geven."""
+    """Haalt de add-on op van GitHub (releases), zodat /addon/download hem kan geven.
+
+    We willen precies de versie uit addon_versie.txt. Is die release er nog niet (GitHub is nog
+    aan het bouwen), dan blijven we het om de paar minuten proberen. Een ouder bestand
+    vervangt nooit een nieuwer bestand.
+    """
     if not ADDON_URL:
         return
-    for poging in range(3):
-        try:
-            with urllib.request.urlopen(ADDON_URL, timeout=60) as r:
-                data = r.read()
-            if data[:2] == b"PK":
-                tijdelijk = ADDON_BESTAND + ".nieuw"
-                with open(tijdelijk, "wb") as f:
-                    f.write(data)
+    basis = ADDON_URL.rsplit("/releases/", 1)[0]
+    wacht = 30
+    while True:
+        doel = gewenste_versie()
+        nu_ = addon_versie_van_bestand(ADDON_BESTAND)
+        if doel and nu_ and als_getallen(nu_) >= als_getallen(doel):
+            print("add-on %s staat klaar" % nu_)
+            return
+        urls = []
+        if doel:
+            urls.append("%s/releases/download/v%s/nvdaChat-%s.nvda-addon" % (basis, doel, doel))
+        urls.append(ADDON_URL)
+        for url in urls:
+            try:
+                with urllib.request.urlopen(url, timeout=60) as r:
+                    data = r.read()
+            except Exception as e:
+                print("add-on ophalen mislukt (%s): %s" % (url, e))
+                continue
+            if data[:2] != b"PK":
+                continue
+            tijdelijk = ADDON_BESTAND + ".nieuw"
+            with open(tijdelijk, "wb") as f:
+                f.write(data)
+            nieuw = addon_versie_van_bestand(tijdelijk)
+            if nieuw and als_getallen(nieuw) >= als_getallen(nu_ or "0"):
                 os.replace(tijdelijk, ADDON_BESTAND)
-                print("add-on opgehaald van GitHub (%d bytes)" % len(data))
+                print("add-on %s opgehaald van GitHub" % nieuw)
+            else:
+                os.remove(tijdelijk)
+            if not doel or als_getallen(nieuw) >= als_getallen(doel):
                 return
-        except Exception as e:
-            print("add-on ophalen mislukt:", e)
-        time.sleep(30)
+        time.sleep(wacht)
+        wacht = min(wacht * 2, 600)
 
 
 def main():
