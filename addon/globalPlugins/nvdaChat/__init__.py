@@ -217,7 +217,7 @@ class ChatVenster(wx.Dialog):
 	def __init__(self, plugin):
 		super().__init__(
 			gui.mainFrame, title=_("Patron Chat"),
-			style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.MINIMIZE_BOX | wx.MAXIMIZE_BOX,
+			style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.MINIMIZE_BOX | wx.MAXIMIZE_BOX | wx.CLIP_CHILDREN,
 		)
 		self.plugin = plugin
 		self.huidige = None
@@ -229,11 +229,12 @@ class ChatVenster(wx.Dialog):
 		basis = self.GetFont()
 		self.SetFont(basis)
 		RAND = 6
+		labels = []
 
 		def label(tekst):
 			# Het label staat vlak vóór het veld: zo leest NVDA het als naam van het veld.
-			lb = wx.StaticText(self, label=tekst)
-			lb.SetForegroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT))
+			lb = wx.StaticText(self, label=" %s " % tekst)
+			labels.append(lb)
 			return lb
 
 		def knop(tekst, functie, **kw):
@@ -304,7 +305,10 @@ class ChatVenster(wx.Dialog):
 			(k_nieuw, "nieuw"), (k_groep, "groep"), (self.knop_niet_storen, "maan"),
 		):
 			iconen.zet(k, naam)
-		self.kop.SetForegroundColour(iconen.GOUD)
+		for lb in labels:
+			iconen.maak_label_mooi(lb)
+		iconen.maak_label_mooi(self.kop, kop=True)
+		self._achtergrond = iconen.GolvendeAchtergrond(self)
 
 		# ---- Opmaak ----
 		links = wx.BoxSizer(wx.VERTICAL)

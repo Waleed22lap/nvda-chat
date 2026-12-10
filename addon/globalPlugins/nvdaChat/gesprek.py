@@ -32,7 +32,7 @@ class GesprekVenster(wx.Dialog):
 		# ook als je naar het chatvenster of een ander programma gaat.
 		super().__init__(
 			None, title=_("Gesprek met %s") % ander,
-			style=wx.DEFAULT_DIALOG_STYLE | wx.DIALOG_NO_PARENT | wx.MINIMIZE_BOX,
+			style=wx.DEFAULT_DIALOG_STYLE | wx.DIALOG_NO_PARENT | wx.MINIMIZE_BOX | wx.CLIP_CHILDREN,
 		)
 		self.plugin = plugin
 		self.verbinding = plugin.verbinding
@@ -85,6 +85,7 @@ class GesprekVenster(wx.Dialog):
 			                (self.knop_delen, "versturen"), (self.knop_mic, "opties"), (self.knop_ophangen, "opname")):
 				iconen.zet(k, naam)
 			self._vervagen = iconen.Vervagen(self)
+			self._achtergrond = iconen.GolvendeAchtergrond(self)
 		except Exception:
 			pass
 		helper.addItem(knoppen)
