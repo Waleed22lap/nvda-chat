@@ -105,11 +105,33 @@ class Speler:
 		except GeluidFout:
 			return False
 
+	snelheid = 1.0  # 1.0 = normaal, 1.5 = anderhalf keer zo snel
+
 	def speel(self, pad):
 		self.stop()
-		_mci('open "%s" type waveaudio alias %s' % (pad, _SPELER))
+		# 'mpegvideo' (DirectShow) kan sneller afspelen zonder hogere stem; lukt dat niet, dan gewoon 'waveaudio'.
+		try:
+			_mci('open "%s" type mpegvideo alias %s' % (pad, _SPELER))
+			self._snel = True
+		except GeluidFout:
+			_mci('open "%s" type waveaudio alias %s' % (pad, _SPELER))
+			self._snel = False
 		self.pad = pad
+		self._zet_snelheid()
 		_mci("play " + _SPELER)
+
+	def _zet_snelheid(self):
+		if getattr(self, "_snel", False):
+			try:
+				_mci("set %s speed %d" % (_SPELER, int(self.snelheid * 1000)))
+			except GeluidFout:
+				pass
+
+	def zet_snelheid(self, snelheid):
+		"""Verandert de snelheid, ook tijdens het afspelen."""
+		self.snelheid = snelheid
+		if self.pad:
+			self._zet_snelheid()
 
 	def stand(self):
 		"""'playing', 'paused', 'stopped' of '' (niets geladen)."""

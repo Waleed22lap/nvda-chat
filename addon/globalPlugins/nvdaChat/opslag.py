@@ -92,6 +92,45 @@ class Opslag:
 			self._gewijzigd = True
 			return True
 
+	def zoek_bericht(self, bid):
+		"""Geeft (sleutel, bericht) voor een bericht-id, of (None, None)."""
+		with self.lock:
+			for sleutel, c in self.chats.items():
+				for b in c["berichten"]:
+					if b.get("id") == bid:
+						return sleutel, b
+		return None, None
+
+	def wijzig_bericht(self, bid, tekst=None, verwijderd=False, bewerkt=False):
+		sleutel, b = self.zoek_bericht(bid)
+		if not b:
+			return None
+		with self.lock:
+			if verwijderd:
+				eigen = b.get("eigen")
+				for k in list(b):
+					if k not in ("id", "van", "aan", "tijd", "eigen"):
+						del b[k]
+				b["soort"] = "verwijderd"
+				b["eigen"] = eigen
+			else:
+				if tekst is not None:
+					b["tekst"] = tekst
+				if bewerkt:
+					b["bewerkt"] = True
+			self._gewijzigd = True
+		return sleutel
+
+	def verwijder_lokaal(self, sleutel, b):
+		with self.lock:
+			c = self.chats.get(sleutel)
+			if c:
+				for i, x in enumerate(c["berichten"]):
+					if x is b:
+						del c["berichten"][i]
+						self._gewijzigd = True
+						break
+
 	def markeer_gelezen(self, sleutel):
 		with self.lock:
 			c = self.chats.get(sleutel)

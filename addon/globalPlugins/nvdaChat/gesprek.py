@@ -266,13 +266,13 @@ class GesprekVenster(wx.Dialog):
 		from .ws import WebSocket
 
 		self.ws = WebSocket(
-			self.verbinding.audio_url(self.gesprek_id),
+			self._ws_url(),
 			bij_data=self._ontvang,
 			bij_gesloten=lambda: wx.CallAfter(self._ws_gesloten),
 			bij_tekst=lambda t: wx.CallAfter(self._signaal, t),
 		)
 		self.ws.verbind()
-		self.speaker = audio.Luidspreker()
+		self.speaker = self._nieuwe_luidspreker()
 		self.speaker.start()
 		self.mic = None
 		from .klank import LiveVersterker
@@ -304,6 +304,13 @@ class GesprekVenster(wx.Dialog):
 			except audio.AudioFout as e:
 				wx.CallAfter(ui.message, str(e))
 		wx.CallAfter(self._geluid_gestart)
+
+	def _ws_url(self):
+		return self.verbinding.audio_url(self.gesprek_id)
+
+	def _nieuwe_luidspreker(self):
+		from . import audio
+		return audio.Luidspreker()
 
 	def _geluid_gestart(self):
 		if self.klaar:

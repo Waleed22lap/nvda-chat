@@ -173,8 +173,23 @@ class Verbinding:
 		return json_verzoek(self.server, pad + sep + "token=" + quote(self.token), None, wachttijd)
 
 	# ---- acties ----
-	def versturen(self, tekst, aan):
-		return self._verzoek("/versturen", {"tekst": tekst, "aan": aan})
+	def versturen(self, tekst, aan, antwoord_op=None):
+		data = {"tekst": tekst, "aan": aan}
+		if antwoord_op:
+			data["antwoord_op"] = antwoord_op
+		return self._verzoek("/versturen", data)
+
+	def bewerken(self, bid, tekst):
+		return self._verzoek("/bewerken", {"id": bid, "tekst": tekst})
+
+	def verwijderen(self, bid):
+		return self._verzoek("/verwijderen", {"id": bid})
+
+	def groepsgesprek_starten(self, groep):
+		return self._verzoek("/groepsgesprek", {"groep": groep}, wachttijd=30)
+
+	def groeps_audio_url(self, groep):
+		return "%s/groepsaudio?token=%s&groep=%s" % (self.server, quote(self.token or ""), quote(groep))
 
 	def overzicht(self):
 		return self._verzoek("/mij", {})

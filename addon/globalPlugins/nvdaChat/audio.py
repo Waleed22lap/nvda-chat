@@ -296,6 +296,18 @@ class Luidspreker:
 			while len(self.wachtrij) > self.MAX_WACHTRIJ:
 				self.wachtrij.popleft()
 
+	def _pak(self, in_spel):
+		"""Het volgende stukje om af te spelen (of None om even te wachten)."""
+		data = None
+		with self.lock:
+			if not self.gestart and len(self.wachtrij) >= 2:
+				self.gestart = True
+			if self.wachtrij and self.gestart:
+				data = self.wachtrij.popleft()
+		if data is None and self.gestart and in_spel < 1:
+			data = STILTE  # niets binnen: kort stilte spelen zodat het niet kraakt
+		return data
+
 	def _lus(self):
 		while self.actief:
 			in_spel = 0
@@ -309,13 +321,7 @@ class Luidspreker:
 					vrij = i
 			data = None
 			if vrij is not None and in_spel < self.DOEL_IN_SPEL:
-				with self.lock:
-					if not self.gestart and len(self.wachtrij) >= 2:
-						self.gestart = True
-					if self.wachtrij and self.gestart:
-						data = self.wachtrij.popleft()
-				if data is None and self.gestart and in_spel < 1:
-					data = STILTE  # niets binnen: kort stilte spelen zodat het niet kraakt
+				data = self._pak(in_spel)
 			if data is None:
 				time.sleep(0.005)
 				continue
@@ -338,3 +344,54 @@ class Luidspreker:
 				_winmm.waveOutUnprepareHeader(self.h, ctypes.byref(kop), ctypes.sizeof(WAVEHDR))
 			_winmm.waveOutClose(self.h)
 			self.h = None
+
+
+class GroepsLuidspreker(Luidspreker):
+	"""Luidspreker voor een groepsgesprek: elke spreker heeft een eigen buffer; de stemmen worden gemengd."""
+
+	def __init__(self):
+		super().__init__()
+		self.gestart = False
+		self.bronnen = {}  # nummer -> {"rij": deque, "gestart": bool}
+
+	def speel(self, pcm, bron=0):
+		if len(pcm) < CHUNK_BYTES:
+			pcm = pcm + bytes(CHUNK_BYTES - len(pcm))
+		with self.lock:
+			b = self.bronnen.setdefault(bron, {"rij": collections.deque(), "gestart": False})
+			b["rij"].append(pcm[:CHUNK_BYTES])
+			while len(b["rij"]) > self.MAX_WACHTRIJ:
+				b["rij"].popleft()
+
+	def vergeet(self, bron):
+		with self.lock:
+			self.bronnen.pop(bron, None)
+
+	def _pak(self, in_spel):
+		stukken = []
+		with self.lock:
+			for b in self.bronnen.values():
+				if not b["gestart"] and len(b["rij"]) >= 2:
+					b["gestart"] = True
+				if b["gestart"]:
+					if b["rij"]:
+						stukken.append(b["rij"].popleft())
+					else:
+						b["gestart"] = False  # leeg: opnieuw een klein beetje laten vollopen
+			bezig = any(b["gestart"] for b in self.bronnen.values())
+		if bezig or stukken:
+			self.gestart = True
+		if not stukken:
+			return STILTE if (self.gestart and in_spel < 1) else None
+		return meng_stukken(stukken)
+
+
+def meng_stukken(stukken):
+	"""Telt een paar stukjes 16-bit geluid bij elkaar op (zonder over te sturen)."""
+	if len(stukken) == 1:
+		return stukken[0]
+	uit = array("h", stukken[0])
+	for s in stukken[1:]:
+		b = array("h", s)
+		uit = array("h", [max(-32768, min(32767, x + y)) for x, y in zip(uit, b)])
+	return uit.tobytes()
