@@ -65,6 +65,14 @@ class Recorder:
 				break
 			except GeluidFout:
 				continue
+		# Opnemen met de gekozen microfoon (de headset als die er is)
+		try:
+			from . import apparaten
+			nr = apparaten.wave_id(True)
+			if nr != apparaten.WAVE_MAPPER:
+				_mci("set %s input %d" % (_OPNAME, nr))
+		except Exception:
+			pass
 		try:
 			_mci("record " + _OPNAME)
 		except GeluidFout:

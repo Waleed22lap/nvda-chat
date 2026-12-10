@@ -27,6 +27,7 @@ FORMAT_WaveFormatEx = GUID("{05589F81-C356-11CE-BF01-00AA0055595A}")
 AEC_PROPS = GUID("{6F52C567-0360-4BD2-9617-CCBF1421C939}")
 PID_SYSTEM_MODE = 2
 PID_DMO_SOURCE_MODE = 3
+PID_DEVICE_INDEXES = 4
 PID_FEATURE_MODE = 5
 PID_ECHO_LENGTH = 7
 PID_NS = 8
@@ -180,6 +181,15 @@ class AecMicrofoon:
 		store = dmo.QueryInterface(IPropertyStore)
 		_zet_eigenschap(store, PID_SYSTEM_MODE, VT_I4, SINGLE_CHANNEL_AEC)
 		_zet_eigenschap(store, PID_DMO_SOURCE_MODE, VT_BOOL, 0xFFFF)  # VARIANT_TRUE
+		# Welke microfoon en luidspreker: zonder deze regel pakt Windows soms de ingebouwde laptopmicrofoon
+		# in plaats van de headset. Onderste 16 bits = luidspreker, bovenste 16 bits = microfoon.
+		try:
+			from . import apparaten
+			mic, spk = apparaten.dmo_index(True), apparaten.dmo_index(False)
+			if mic >= 0 and spk >= 0:
+				_zet_eigenschap(store, PID_DEVICE_INDEXES, VT_I4, (spk & 0xFFFF) | (mic << 16))
+		except Exception:
+			pass
 		# Extra instellingen tegen galm en na-echo (laptopluidsprekers in een kamer):
 		# langere echo (512 ms), sterke rest-echo-onderdrukking, ruisonderdrukking aan, geen dubbele AGC.
 		for pid, vt, waarde in (

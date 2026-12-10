@@ -157,6 +157,15 @@ class WAVEHDR(ctypes.Structure):
 	]
 
 
+def _apparaat(opnemen):
+	"""Gekozen microfoon/luidspreker (headset als die er is), anders de standaard van Windows."""
+	try:
+		from . import apparaten
+		return apparaten.wave_id(opnemen)
+	except Exception:
+		return WAVE_MAPPER
+
+
 def _formaat(rate=RATE):
 	f = WAVEFORMATEX()
 	f.wFormatTag = WAVE_FORMAT_PCM
@@ -201,7 +210,9 @@ class Microfoon:
 			raise AudioFout("Alleen op Windows")
 		self.h = ctypes.c_void_p()
 		fmt = _formaat()
-		r = _winmm.waveInOpen(ctypes.byref(self.h), WAVE_MAPPER, ctypes.byref(fmt), 0, 0, 0)
+		r = _winmm.waveInOpen(ctypes.byref(self.h), _apparaat(True), ctypes.byref(fmt), 0, 0, 0)
+		if r:
+			r = _winmm.waveInOpen(ctypes.byref(self.h), WAVE_MAPPER, ctypes.byref(fmt), 0, 0, 0)
 		if r:
 			self.h = None
 			raise AudioFout(
@@ -272,7 +283,9 @@ class Luidspreker:
 			raise AudioFout("Alleen op Windows")
 		self.h = ctypes.c_void_p()
 		fmt = _formaat()
-		r = _winmm.waveOutOpen(ctypes.byref(self.h), WAVE_MAPPER, ctypes.byref(fmt), 0, 0, 0)
+		r = _winmm.waveOutOpen(ctypes.byref(self.h), _apparaat(False), ctypes.byref(fmt), 0, 0, 0)
+		if r:
+			r = _winmm.waveOutOpen(ctypes.byref(self.h), WAVE_MAPPER, ctypes.byref(fmt), 0, 0, 0)
 		if r:
 			self.h = None
 			raise AudioFout(_("Kan de luidspreker niet openen") + " (%d)" % r)

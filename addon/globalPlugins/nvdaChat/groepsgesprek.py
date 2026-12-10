@@ -75,6 +75,11 @@ class GroepsgesprekVenster(GesprekVenster):
 		self.knop_dempen.Bind(wx.EVT_BUTTON, self.bij_dempen)
 		self.knop_delen = knoppen.addButton(self, label=_("&Geluid van je computer delen"))
 		self.knop_delen.Bind(wx.EVT_BUTTON, self.bij_delen)
+		self.knop_mic = knoppen.addButton(self, label=_("Microfoon &kiezen..."))
+		self.knop_mic.Bind(wx.EVT_BUTTON, self.bij_mic_kiezen)
+		self._mics = []
+		self._apparaat_sleutel = None
+		self._wisselen = False
 		self.knop_ophangen = knoppen.addButton(self, label=_("&Verlaten"))
 		self.knop_ophangen.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
 		helper.addItem(knoppen)
@@ -127,6 +132,7 @@ class GroepsgesprekVenster(GesprekVenster):
 		self.knop_weigeren.Show(inkomend)
 		self.knop_dempen.Show(self.status == "actief")
 		self.knop_delen.Show(self.status == "actief")
+		self.knop_mic.Show(self.status == "actief" and len(self._mics) > 1)
 		self.knop_delen.SetLabel(_("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"))
 		self.knop_ophangen.Show(self.status in ("verbinden", "actief"))
 		self.knop_dempen.SetLabel(_("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"))
@@ -155,8 +161,11 @@ class GroepsgesprekVenster(GesprekVenster):
 				effect("beltoon")
 			if time.time() - self.begin_bellen > BEL_TIMEOUT:
 				self.eindig(_("Gemist groepsgesprek in %s") % self.ander, stil=True)
-		elif self.status == "actief" and self.tik % 10 == 0:
-			self.toon_status()
+		elif self.status == "actief":
+			if self.tik % 3 == 0:
+				self._let_op_apparaten()
+			if self.tik % 10 == 0:
+				self.toon_status()
 
 	# ---- acties ----
 	def start(self):
@@ -196,6 +205,7 @@ class GroepsgesprekVenster(GesprekVenster):
 		self.status = "actief"
 		self.begin_gesprek = time.time()
 		effect("verbonden")
+		self._let_op_apparaten()
 		andere = [n for n in self.deelnemers if self.verbinding and n.lower() != self.verbinding.naam.lower()]
 		if andere:
 			ui.message(_("Je doet mee aan het groepsgesprek met %s. Je kunt nu praten.") % ", ".join(andere))

@@ -46,6 +46,8 @@ config.conf.spec["nvdaChat"] = {
 	"vastgemaakt": "string_list(default=list())",
 	"gedempteGroepen": "string_list(default=list())",
 	"snelheid": "string(default='1.0')",
+	"microfoon": "string(default='')",
+	"luidspreker": "string(default='')",
 	"echoOnderdrukking": "boolean(default=True)",
 	"belkwaliteit": "option('hoog', 'zuinig', default='hoog')",
 	"beltoon": "string(default='marimba')",
@@ -1390,6 +1392,21 @@ class ChatInstellingen(SettingsPanel):
 			choices=[_("Automatisch (zoals NVDA)"), "Nederlands", "English", "العربية"],
 		)
 		self.taal.SetSelection(self.talen.index(c["taal"]) if c["taal"] in self.talen else 0)
+		from . import apparaten
+		self.mics = [("", _("Automatisch (headset als die er is)"))] + [(a[0], a[1]) for a in apparaten.lijst(True)]
+		self.spks = [("", _("Automatisch (headset als die er is)"))] + [(a[0], a[1]) for a in apparaten.lijst(False)]
+		# Alleen een keuze laten zien als er echt meer dan één is
+		self.microfoon = self.luidspreker = None
+		if len(self.mics) > 2:
+			self.microfoon = helper.addLabeledControl(
+				_("Microfoon voor gesprekken en spraakberichten (&J)"), wx.Choice, choices=[n for _i, n in self.mics])
+			ids = [i for i, _n in self.mics]
+			self.microfoon.SetSelection(ids.index(c["microfoon"]) if c["microfoon"] in ids else 0)
+		if len(self.spks) > 2:
+			self.luidspreker = helper.addLabeledControl(
+				_("Luidspreker of koptelefoon voor gesprekken (&Z)"), wx.Choice, choices=[n for _i, n in self.spks])
+			ids = [i for i, _n in self.spks]
+			self.luidspreker.SetSelection(ids.index(c["luidspreker"]) if c["luidspreker"] in ids else 0)
 		self.snelheid = helper.addLabeledControl(
 			_("Afspeelsnel&heid van spraakberichten"), wx.Choice, choices=[snelheid_tekst(x) for x in SNELHEDEN])
 		self.snelheid.SetSelection(SNELHEDEN.index(c["snelheid"]) if c["snelheid"] in SNELHEDEN else 0)
@@ -1466,6 +1483,10 @@ class ChatInstellingen(SettingsPanel):
 			wx.CallLater(500, ui.message, _("Taal van Patron Chat gewijzigd. Vensters die je nu opent, zijn in de nieuwe taal. "
 			                                "Herstart NVDA om het overal te zien."))
 		c["snelheid"] = SNELHEDEN[max(0, self.snelheid.GetSelection())]
+		if self.microfoon:
+			c["microfoon"] = self.mics[max(0, self.microfoon.GetSelection())][0]
+		if self.luidspreker:
+			c["luidspreker"] = self.spks[max(0, self.luidspreker.GetSelection())][0]
 		if GlobalPlugin.huidige:
 			GlobalPlugin.huidige.speler.zet_snelheid(float(c["snelheid"]))
 		c["beltoon"] = self.beltonen[max(0, self.beltoon.GetSelection())]

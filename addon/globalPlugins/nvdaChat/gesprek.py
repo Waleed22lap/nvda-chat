@@ -72,6 +72,11 @@ class GesprekVenster(wx.Dialog):
 		self.knop_dempen.Bind(wx.EVT_BUTTON, self.bij_dempen)
 		self.knop_delen = knoppen.addButton(self, label=_("&Geluid van je computer delen"))
 		self.knop_delen.Bind(wx.EVT_BUTTON, self.bij_delen)
+		self.knop_mic = knoppen.addButton(self, label=_("Microfoon &kiezen..."))
+		self.knop_mic.Bind(wx.EVT_BUTTON, self.bij_mic_kiezen)
+		self._mics = []
+		self._apparaat_sleutel = None
+		self._wisselen = False
 		self.knop_ophangen = knoppen.addButton(self, label=_("Op&hangen"))
 		self.knop_ophangen.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
 		helper.addItem(knoppen)
@@ -118,6 +123,7 @@ class GesprekVenster(wx.Dialog):
 		self.knop_weigeren.Show(inkomend)
 		self.knop_dempen.Show(self.status == "actief")
 		self.knop_delen.Show(self.status == "actief")
+		self.knop_mic.Show(self.status == "actief" and len(self._mics) > 1)
 		self.knop_delen.SetLabel(_("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"))
 		self.knop_ophangen.Show(self.status in ("bellen", "belt", "verbinden", "actief"))
 		self.knop_dempen.SetLabel(_("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"))
@@ -172,8 +178,11 @@ class GesprekVenster(wx.Dialog):
 				effect("gaat_over")
 			if time.time() - self.begin_bellen > BEL_TIMEOUT:
 				self.ophangen(melding=_("%s neemt niet op") % self.ander)
-		elif self.status == "actief" and self.tik % 10 == 0:
-			self.toon_status()
+		elif self.status == "actief":
+			if self.tik % 3 == 0:
+				self._let_op_apparaten()
+			if self.tik % 10 == 0:
+				self.toon_status()
 
 	# ---- acties ----
 	def start_uitgaand(self):
@@ -272,6 +281,17 @@ class GesprekVenster(wx.Dialog):
 			bij_tekst=lambda t: wx.CallAfter(self._signaal, t),
 		)
 		self.ws.verbind()
+		self._start_apparaten()
+		wx.CallAfter(self._geluid_gestart)
+
+	def _start_apparaten(self):
+		"""Start luidspreker en microfoon (de headset als die er is, of wat je gekozen hebt)."""
+		from . import audio
+		try:
+			from . import apparaten
+			self._apparaat_sleutel = (apparaten.gekozen(True), apparaten.gekozen(False))
+		except Exception:
+			self._apparaat_sleutel = None
 		self.speaker = self._nieuwe_luidspreker()
 		self.speaker.start()
 		self.mic = None
@@ -303,7 +323,75 @@ class GesprekVenster(wx.Dialog):
 				self.mic = mic
 			except audio.AudioFout as e:
 				wx.CallAfter(ui.message, str(e))
-		wx.CallAfter(self._geluid_gestart)
+
+	# ---- headset aansluiten / microfoon kiezen tijdens het gesprek ----
+	def _let_op_apparaten(self):
+		"""Kijkt of er een headset is aangesloten of losgehaald, en schakelt dan over."""
+		if self.status != "actief" or self._wisselen or self.klaar:
+			return
+		try:
+			from . import apparaten
+			self._mics = apparaten.lijst(True)
+			sleutel = (apparaten.gekozen(True), apparaten.gekozen(False))
+		except Exception:
+			return
+		toon = len(self._mics) > 1
+		if self.knop_mic.IsShown() != toon:
+			self.toon_status()
+		if self._apparaat_sleutel is not None and sleutel != self._apparaat_sleutel:
+			self._wissel_apparaten()
+
+	def _wissel_apparaten(self):
+		self._wisselen = True
+		self._koppel_spraak(False)
+		self.onderdrukker = None
+
+		def werk():
+			mic, sp = self.mic, self.speaker
+			self.mic = None
+			for ding in (mic, sp):
+				if ding:
+					try:
+						ding.stop()
+					except Exception:
+						pass
+			try:
+				self._start_apparaten()
+				from . import apparaten
+				naam = apparaten.naam_van(self._apparaat_sleutel[0], True) if self._apparaat_sleutel else ""
+				if naam:
+					wx.CallAfter(ui.message, _("Microfoon: %s") % naam)
+			except Exception:
+				log.debugWarning("Patron Chat: wisselen van microfoon mislukt", exc_info=True)
+				wx.CallAfter(ui.message, _("Overschakelen naar de andere microfoon lukt niet"))
+			finally:
+				self._wisselen = False
+
+		threading.Thread(target=werk, daemon=True).start()
+
+	def bij_mic_kiezen(self, event):
+		import config
+		from . import apparaten
+		self._mics = apparaten.lijst(True)
+		if len(self._mics) < 2:
+			ui.message(_("Er is maar één microfoon"))
+			return
+		nu = config.conf["nvdaChat"]["microfoon"]
+		menu = wx.Menu()
+		keuzes = [("", _("Automatisch (headset als die er is)"))] + [(a[0], a[1]) for a in self._mics]
+		if nu not in [k[0] for k in keuzes]:
+			nu = ""
+		for dev_id, naam in keuzes:
+			mi = menu.AppendRadioItem(wx.ID_ANY, naam)
+			mi.Check(dev_id == nu)
+			self.Bind(wx.EVT_MENU, lambda e, d=dev_id: self._kies_mic(d), mi)
+		self.PopupMenu(menu)
+		menu.Destroy()
+
+	def _kies_mic(self, dev_id):
+		import config
+		config.conf["nvdaChat"]["microfoon"] = dev_id
+		self._let_op_apparaten()
 
 	def _ws_url(self):
 		return self.verbinding.audio_url(self.gesprek_id)
@@ -320,6 +408,7 @@ class GesprekVenster(wx.Dialog):
 		self.begin_gesprek = time.time()
 		effect("verbonden")
 		ui.message(_("Verbonden met %s. Je kunt nu praten.") % self.ander)
+		self._let_op_apparaten()
 		self.toon_status()
 		self.knop_ophangen.SetFocus()
 
