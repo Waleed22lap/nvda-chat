@@ -149,8 +149,8 @@ class GesprekVenster(wx.Dialog):
 	def bij_timer(self, event):
 		self.tik += 1
 		if self.status == "gaat over":
-			# Beltoon: een marimba-melodietje, elke 3 seconden
-			if self.tik % 3 == 1:
+			# Beltoon (met galm), elke 4 seconden
+			if self.tik % 4 == 1:
 				effect("beltoon")
 			if time.time() - self.begin_bellen > BEL_TIMEOUT:
 				# Niet opgenomen: ook de beller laten weten dat het gesprek voorbij is

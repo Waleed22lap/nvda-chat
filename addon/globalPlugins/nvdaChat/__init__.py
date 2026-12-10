@@ -46,7 +46,7 @@ config.conf.spec["nvdaChat"] = {
 	"echoOnderdrukking": "boolean(default=True)",
 	"belkwaliteit": "option('hoog', 'zuinig', default='hoog')",
 	"beltoon": "string(default='marimba')",
-	"gesprekstonen": "string(default='zacht')",
+	"gesprekstonen": "string(default='klassiek')",
 	"taal": "option('auto', 'nl', 'en', 'ar', default='auto')",
 	"spraakVerbeteren": "boolean(default=True)",
 	"updates": "boolean(default=True)",
@@ -1118,12 +1118,12 @@ class ChatInstellingen(SettingsPanel):
 		from .geluid import effect
 		self._effect = effect
 		BELTONEN = [
-			("marimba", _("Marimba")), ("klokjes", _("Klokjes")), ("harp", _("Harp")),
-			("kalimba", _("Kalimba")), ("piano", _("Elektrische piano")), ("zacht", _("Zacht glas")),
+			("marimba", _("El Patron (standaard)")), ("kristal", _("Kristal")), ("harp", _("Gouden harp")),
+			("piano", _("Lounge piano")), ("kalimba", _("Kalimba")),
 		]
 		GESPREKSTONEN = [
-			("zacht", _("Zacht (standaard)")), ("klokjes", _("Klokjes")), ("marimba", _("Marimba")),
-			("klassiek", _("Klassieke telefoon")),
+			("klassiek", _("Bazig (standaard)")), ("kristal", _("Kristal")), ("marimba", _("Marimba")),
+			("zacht", _("Zacht")),
 		]
 		self.beltonen = [k for k, _l in BELTONEN]
 		# Met de pijltjes door de lijst gaan speelt elke beltoon meteen af (voorbeeld).
