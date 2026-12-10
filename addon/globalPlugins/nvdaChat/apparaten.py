@@ -162,10 +162,10 @@ def lijst(opnemen):
 			col.Item(i, byref(dev))
 			naam, enum, vorm = _eigenschappen(dev)
 			uit.append((_id(dev), naam, _score(naam, enum, vorm)))
-			log.debug("Patron Chat: apparaat %r (%s) vorm %s score %d" % (naam, enum.strip(), vorm, uit[-1][2]))
+			log.info("Patron Chat: apparaat %r (%s) vorm %s score %d" % (naam, enum.strip(), vorm, uit[-1][2]))
 		return uit
 	except Exception:
-		log.debugWarning("Patron Chat: apparaten opsommen mislukt", exc_info=True)
+		log.warning("Patron Chat: apparaten opsommen mislukt", exc_info=True)
 		return []
 
 
@@ -207,6 +207,15 @@ def automatisch(opnemen, alles=None):
 	return comm if comm in kandidaten else kandidaten[0]
 
 
+def is_headset(opnemen=True):
+	"""Is het gekozen apparaat een headset/koptelefoon? Dan is echo-annulering niet nodig."""
+	dev = gekozen(opnemen)
+	for i, _n, score in lijst(opnemen):
+		if i == dev:
+			return score > 0
+	return False
+
+
 def naam_van(dev_id, opnemen):
 	for i, n, _s in lijst(opnemen):
 		if i == dev_id:
@@ -232,14 +241,31 @@ def wave_id(opnemen):
 		bericht = winmm.waveInMessage if opnemen else winmm.waveOutMessage
 		bericht.argtypes = [c_void_p, c_uint, c_void_p, c_void_p]
 		for nr in range(aantal):
-			grootte = ctypes.c_size_t()
+			grootte = ctypes.c_ulong()
 			if bericht(c_void_p(nr), DRV_QUERYFUNCTIONINSTANCEIDSIZE, byref(grootte), None):
 				continue
-			buf = ctypes.create_unicode_buffer(grootte.value // 2 + 1)
+			buf = ctypes.create_unicode_buffer(grootte.value // 2 + 2)
 			if bericht(c_void_p(nr), DRV_QUERYFUNCTIONINSTANCEID, buf, c_void_p(grootte.value)):
 				continue
 			if buf.value.lower() == dev.lower():
+				log.info("Patron Chat: %s via apparaatnummer %d" % ("microfoon" if opnemen else "luidspreker", nr))
 				return nr
+		# Tweede manier: op naam zoeken (Windows kort de naam af tot 31 tekens)
+		naam = naam_van(dev, opnemen)
+		if naam:
+			class CAPS(ctypes.Structure):
+				_fields_ = [("wMid", ctypes.c_ushort), ("wPid", ctypes.c_ushort), ("vDriverVersion", c_uint),
+				            ("szPname", ctypes.c_wchar * 32), ("rest", ctypes.c_byte * 64)]
+			caps_f = winmm.waveInGetDevCapsW if opnemen else winmm.waveOutGetDevCapsW
+			for nr in range(aantal):
+				caps = CAPS()
+				if caps_f(c_void_p(nr), byref(caps), ctypes.sizeof(caps)):
+					continue
+				kort = caps.szPname.strip()
+				if kort and (naam.startswith(kort) or kort.startswith(naam[:31])):
+					log.info("Patron Chat: %s %r via naam, nummer %d" % ("microfoon" if opnemen else "luidspreker", naam, nr))
+					return nr
+		log.warning("Patron Chat: apparaat %r niet gevonden voor waveIn/waveOut" % naam)
 	except Exception:
-		log.debugWarning("Patron Chat: wave-apparaat zoeken mislukt", exc_info=True)
+		log.warning("Patron Chat: wave-apparaat zoeken mislukt", exc_info=True)
 	return WAVE_MAPPER

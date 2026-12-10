@@ -300,7 +300,16 @@ class GesprekVenster(wx.Dialog):
 		self.mic = None
 		from .klank import LiveVersterker
 		self.versterker = LiveVersterker()
-		if config.conf["nvdaChat"]["echoOnderdrukking"]:
+		headset = False
+		try:
+			from . import apparaten
+			headset = apparaten.is_headset(True)
+		except Exception:
+			pass
+		self._mic_pad = ""
+		# Met een headset is er geen echo (het geluid zit in je oor). Dan nemen we gewoon op
+		# met de headset zelf; de echo-annulering van Windows pakt bij bluetooth soms de verkeerde microfoon.
+		if config.conf["nvdaChat"]["echoOnderdrukking"] and not headset:
 			# 1e keus: echte echo-annulering van Windows (tegelijk praten, zoals WhatsApp).
 			from .aec import AecMicrofoon
 			for rate in (audio.RATE, 16000):
@@ -310,9 +319,10 @@ class GesprekVenster(wx.Dialog):
 					mic.start()
 					self.mic = mic
 					self.echo_soort = ""
+					self._mic_pad = "aec"
 					break
 				except Exception:
-					log.debugWarning("Patron Chat: Windows echo-annulering op %d Hz lukt niet" % rate, exc_info=True)
+					log.warning("Patron Chat: Windows echo-annulering op %d Hz lukt niet" % rate, exc_info=True)
 			if self.mic is None:
 				# 2e keus: eenvoudige echo-onderdrukking (om de beurt praten).
 				self.onderdrukker = audio.EchoOnderdrukker(self.speaker)
@@ -324,8 +334,10 @@ class GesprekVenster(wx.Dialog):
 			try:
 				mic.start()
 				self.mic = mic
+				self._mic_pad = "headset" if headset else "gewoon"
 			except audio.AudioFout as e:
 				wx.CallAfter(ui.message, str(e))
+		log.info("Patron Chat: gesprek gebruikt microfoon %r, manier %s" % (getattr(self, "_mic_naam", ""), self._mic_pad))
 
 	# ---- headset aansluiten / microfoon kiezen tijdens het gesprek ----
 	def _let_op_apparaten(self):
@@ -365,7 +377,7 @@ class GesprekVenster(wx.Dialog):
 				if naam:
 					wx.CallAfter(ui.message, _("Microfoon: %s") % naam)
 			except Exception:
-				log.debugWarning("Patron Chat: wisselen van microfoon mislukt", exc_info=True)
+				log.warning("Patron Chat: wisselen van microfoon mislukt", exc_info=True)
 				wx.CallAfter(ui.message, _("Overschakelen naar de andere microfoon lukt niet"))
 			finally:
 				self._wisselen = False
