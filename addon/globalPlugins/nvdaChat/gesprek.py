@@ -464,8 +464,8 @@ class GesprekVenster(wx.Dialog):
 	def _verstuur(self, ws, pcm):
 		from . import audio
 		from .klank import herbemonster
-		if self.hoog:
-			ws.stuur_data(b"\x02" + pcm)
+		if self.hoog or self.deler:
+			ws.stuur_data(b"\x02" + pcm)  # bij geluid delen altijd de beste kwaliteit
 		else:
 			ws.stuur_data(b"\x01" + audio.inpakken(herbemonster(pcm, audio.RATE, audio.ZUINIG_RATE)))
 

@@ -268,6 +268,7 @@ class Luidspreker:
 
 	AANTAL = 12
 	DOEL_IN_SPEL = 3      # ongeveer 120 ms vooruit in de geluidskaart
+	START = 3             # pas beginnen (en na een hapering verder) als er 120 ms binnen is
 	MAX_WACHTRIJ = 8      # meer dan 320 ms achterstand: oudste stukjes weggooien
 
 	def __init__(self):
@@ -313,12 +314,16 @@ class Luidspreker:
 		"""Het volgende stukje om af te spelen (of None om even te wachten)."""
 		data = None
 		with self.lock:
-			if not self.gestart and len(self.wachtrij) >= 2:
+			if not self.gestart and len(self.wachtrij) >= self.START:
 				self.gestart = True
 			if self.wachtrij and self.gestart:
 				data = self.wachtrij.popleft()
-		if data is None and self.gestart and in_spel < 1:
-			data = STILTE  # niets binnen: kort stilte spelen zodat het niet kraakt
+			elif self.gestart and in_spel < 1:
+				# Niets binnen (het internet hapert even): stilte spelen en weer een kleine
+				# voorraad opbouwen, zodat het daarna weer vloeiend loopt in plaats van te stotteren.
+				self.gestart = False
+		if data is None and in_spel < 1:
+			data = STILTE  # de geluidskaart blijft lopen, zonder kraken
 		return data
 
 	def _lus(self):
@@ -384,7 +389,7 @@ class GroepsLuidspreker(Luidspreker):
 		stukken = []
 		with self.lock:
 			for b in self.bronnen.values():
-				if not b["gestart"] and len(b["rij"]) >= 2:
+				if not b["gestart"] and len(b["rij"]) >= self.START:
 					b["gestart"] = True
 				if b["gestart"]:
 					if b["rij"]:

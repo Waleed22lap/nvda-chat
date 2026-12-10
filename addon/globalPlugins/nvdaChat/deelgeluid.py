@@ -250,11 +250,26 @@ class Systeemgeluid:
 				oud = self.buffer.popleft()
 				self.aantal -= len(oud) // 2
 
+	VOORRAAD = RATE * 120 // 1000   # 120 ms voorraad: kleine haperingen van Windows vangen we zo op
+	MAX_ACHTER = RATE * 400 // 1000  # meer dan 400 ms achter: bijspringen (klokken lopen nooit precies gelijk)
+
 	def lees(self, samples):
-		"""Geeft precies `samples` samples (aangevuld met stilte als er te weinig is)."""
+		"""Geeft precies `samples` samples. Houdt een kleine voorraad aan, zodat het gedeelde
+		geluid niet hapert (vroeger werd elk klein tekort met stilte gevuld: dat gaf tikjes)."""
 		nodig = samples * 2
 		delen = []
 		with self.lock:
+			if not getattr(self, "_loopt", False):
+				if self.aantal < samples + self.VOORRAAD:
+					return bytes(nodig)  # eerst een voorraad opbouwen
+				self._loopt = True
+			if self.aantal < samples:
+				# Tekort: niet stukje voor stukje aanvullen, maar opnieuw een voorraad opbouwen
+				self._loopt = False
+				return bytes(nodig)
+			while self.aantal > samples + self.MAX_ACHTER and self.buffer:
+				oud = self.buffer.popleft()
+				self.aantal -= len(oud) // 2
 			while nodig > 0 and self.buffer:
 				stuk = self.buffer.popleft()
 				if len(stuk) > nodig:

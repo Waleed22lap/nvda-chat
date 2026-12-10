@@ -1754,7 +1754,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if uitleg:
 			tekst += " " + _("Open deze link op je telefoon, log in met je naam en wachtwoord en zet de pagina als bladwijzer. "
 			                 "Bestanden die je daar kiest, komen hier binnen in de chat Mijn telefoon. "
-			                 "Stuur je in die chat een bestand vanaf de laptop, dan kun je het op je telefoon downloaden.")
+			                 "Stuur je in die chat een bestand vanaf de pc, dan kun je het op je telefoon downloaden.")
 		ui.message(tekst)
 
 	MAX_VAST = 5
@@ -1802,7 +1802,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			elif soort == "iedereen":
 				delen = [_("NVDA Community (openbaar)")]
 			elif soort == "apparaten":
-				delen = [_("Mijn telefoon (bestanden delen tussen telefoon en laptop)")]
+				delen = [_("Mijn telefoon (bestanden delen tussen telefoon en pc)")]
 			else:
 				delen = [(_("favoriet") + " " if self.contacten.get(s) else "") + naam]
 				if s in self.geblokkeerd:

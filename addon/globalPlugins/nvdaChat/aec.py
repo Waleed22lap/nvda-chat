@@ -198,10 +198,10 @@ class AecMicrofoon:
 		for pid, vt, waarde in (
 			(PID_FEATURE_MODE, VT_BOOL, 0xFFFF),
 			(PID_ECHO_LENGTH, VT_I4, 512),
-			(PID_AES, VT_I4, 2),
+			(PID_AES, VT_I4, 0),  # geen extra rest-echo-onderdrukking: die drukt ook je stem weg (zoals FaceTime: stem blijft vol)
 			(PID_NS, VT_I4, 1),
 			(PID_AGC, VT_BOOL, 0),
-			(PID_CENTER_CLIP, VT_BOOL, 0xFFFF),
+			(PID_CENTER_CLIP, VT_BOOL, 0),  # aan = zachte stukjes stem worden weggeknipt
 		):
 			try:
 				_zet_eigenschap(store, pid, vt, waarde)
