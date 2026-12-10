@@ -70,6 +70,8 @@ if comtypes:
 	CLSID_MMDeviceEnumerator = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
 	PKEY_FriendlyName = PROPERTYKEY(GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}"), 14)
 	PKEY_EnumeratorName = PROPERTYKEY(GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}"), 24)
+	PKEY_DeviceDesc = PROPERTYKEY(GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}"), 2)
+	PKEY_InterfaceName = PROPERTYKEY(GUID("{026e516e-b814-414b-83cd-856d6fef4822}"), 2)
 	PKEY_FormFactor = PROPERTYKEY(GUID("{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}"), 0)
 
 
@@ -92,7 +94,7 @@ def _eigenschappen(dev):
 	try:
 		store = POINTER(IPropertyStore)()
 		dev.OpenPropertyStore(0, byref(store))
-		for sleutel in (PKEY_FriendlyName, PKEY_EnumeratorName, PKEY_FormFactor):
+		for sleutel in (PKEY_FriendlyName, PKEY_EnumeratorName, PKEY_DeviceDesc, PKEY_InterfaceName, PKEY_FormFactor):
 			pv = PROPVARIANT()
 			try:
 				store.GetValue(byref(sleutel), byref(pv))
@@ -102,7 +104,8 @@ def _eigenschappen(dev):
 				if sleutel is PKEY_FriendlyName:
 					naam = pv.pwszVal or ""
 				else:
-					enum = pv.pwszVal or ""
+					# enumerator + omschrijving + naam van de geluidskaart samen (bijv. "Hands-Free AG Audio", "USB Audio")
+					enum += " " + (pv.pwszVal or "")
 			elif pv.vt in (19, 3):  # VT_UI4 / VT_I4
 				vorm = pv.ulVal
 			ctypes.windll.ole32.PropVariantClear(byref(pv))
@@ -118,18 +121,26 @@ INGEBOUWD_WOORDEN = ("array", "matrix", "ingebouwd", "geïntegreerd", "internal"
                      "intel smart sound", "laptop")
 
 
+EXTERN_WOORDEN = ("bluetooth", "hands-free", "handsfree", "ag audio", "usb", "bth", "wireless", "draadloos")
+INTERN_KAART = ("realtek", "intel", "smart sound", "conexant", "high definition audio", "cirrus", "synaptics",
+                "amd audio", "dolby", "senary", "sst ")
+
+
 def _score(naam, enum, vorm):
 	"""Hoe graag we dit apparaat willen: headsets (bluetooth, USB, aansluiting) hoog, ingebouwd laag."""
-	n, e = naam.lower(), enum.upper()
+	n = naam.lower()
+	alles = (naam + " " + enum).lower()
 	score = 0
-	if "BTH" in e or "USB" in e:
+	if any(w in alles for w in EXTERN_WOORDEN):
 		score += 3
 	if vorm in (3, 5, 6):  # koptelefoon, headset, handset
 		score += 2
-	if any(w in n for w in HEADSET_WOORDEN):
+	if any(w in alles for w in HEADSET_WOORDEN):
 		score += 2
-	if any(w in n for w in INGEBOUWD_WOORDEN):
+	if any(w in alles for w in INGEBOUWD_WOORDEN):
 		score -= 2
+	if any(w in alles for w in INTERN_KAART) and score <= 0:
+		score -= 1
 	if vorm in (8, 9):  # S/PDIF of beeldscherm (HDMI): liever niet
 		score -= 2
 	return score
@@ -151,6 +162,7 @@ def lijst(opnemen):
 			col.Item(i, byref(dev))
 			naam, enum, vorm = _eigenschappen(dev)
 			uit.append((_id(dev), naam, _score(naam, enum, vorm)))
+			log.debug("Patron Chat: apparaat %r (%s) vorm %s score %d" % (naam, enum.strip(), vorm, uit[-1][2]))
 		return uit
 	except Exception:
 		log.debugWarning("Patron Chat: apparaten opsommen mislukt", exc_info=True)

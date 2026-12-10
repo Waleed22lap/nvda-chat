@@ -106,6 +106,8 @@ class GroepsgesprekVenster(GesprekVenster):
 				"groep": self.ander, "aantal": len(self.deelnemers), "min": duur // 60, "sec": duur % 60}
 			if self.gedempt:
 				tekst += " " + _("Je microfoon is gedempt.")
+			if getattr(self, "_mic_naam", ""):
+				tekst += " " + _("Microfoon: %s") % self._mic_naam
 			if self.deler:
 				tekst += " " + _("Je deelt het geluid van je computer.")
 			if self.echo_soort:

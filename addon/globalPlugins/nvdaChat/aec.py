@@ -182,12 +182,15 @@ class AecMicrofoon:
 		_zet_eigenschap(store, PID_SYSTEM_MODE, VT_I4, SINGLE_CHANNEL_AEC)
 		_zet_eigenschap(store, PID_DMO_SOURCE_MODE, VT_BOOL, 0xFFFF)  # VARIANT_TRUE
 		# Welke microfoon en luidspreker: zonder deze regel pakt Windows soms de ingebouwde laptopmicrofoon
-		# in plaats van de headset. Onderste 16 bits = luidspreker, bovenste 16 bits = microfoon.
+		# in plaats van de headset. Onderste 16 bits = microfoon, bovenste 16 bits = luidspreker
+		# (zoals in de voorbeeldcode van Microsoft: (luidspreker << 16) + microfoon).
 		try:
+			from logHandler import log
 			from . import apparaten
 			mic, spk = apparaten.dmo_index(True), apparaten.dmo_index(False)
 			if mic >= 0 and spk >= 0:
-				_zet_eigenschap(store, PID_DEVICE_INDEXES, VT_I4, (spk & 0xFFFF) | (mic << 16))
+				_zet_eigenschap(store, PID_DEVICE_INDEXES, VT_I4, (spk << 16) | (mic & 0xFFFF))
+				log.info("Patron Chat: echo-annulering met microfoon %d en luidspreker %d" % (mic, spk))
 		except Exception:
 			pass
 		# Extra instellingen tegen galm en na-echo (laptopluidsprekers in een kamer):

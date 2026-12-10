@@ -1393,8 +1393,14 @@ class ChatInstellingen(SettingsPanel):
 		)
 		self.taal.SetSelection(self.talen.index(c["taal"]) if c["taal"] in self.talen else 0)
 		from . import apparaten
-		self.mics = [("", _("Automatisch (headset als die er is)"))] + [(a[0], a[1]) for a in apparaten.lijst(True)]
-		self.spks = [("", _("Automatisch (headset als die er is)"))] + [(a[0], a[1]) for a in apparaten.lijst(False)]
+		def met_auto(opnemen):
+			alles = apparaten.lijst(opnemen)
+			auto = apparaten.automatisch(opnemen, alles)
+			auto_naam = next((x[1] for x in alles if x[0] == auto), "")
+			label = _("Automatisch, nu: %s") % auto_naam if auto_naam else _("Automatisch (headset als die er is)")
+			return [("", label)] + [(x[0], x[1]) for x in alles]
+		self.mics = met_auto(True)
+		self.spks = met_auto(False)
 		# Alleen een keuze laten zien als er echt meer dan één is
 		self.microfoon = self.luidspreker = None
 		if len(self.mics) > 2:

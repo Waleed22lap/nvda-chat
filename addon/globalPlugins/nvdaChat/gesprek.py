@@ -107,6 +107,8 @@ class GesprekVenster(wx.Dialog):
 			tekst = _("In gesprek met %(naam)s, %(min)d:%(sec)02d.") % {"naam": self.ander, "min": duur // 60, "sec": duur % 60}
 			if self.gedempt:
 				tekst += " " + _("Je microfoon is gedempt.")
+			if getattr(self, "_mic_naam", ""):
+				tekst += " " + _("Microfoon: %s") % self._mic_naam
 			if self.ander_gedempt:
 				tekst += " " + _("%s heeft de microfoon gedempt.") % self.ander
 			if self.deler:
@@ -290,6 +292,7 @@ class GesprekVenster(wx.Dialog):
 		try:
 			from . import apparaten
 			self._apparaat_sleutel = (apparaten.gekozen(True), apparaten.gekozen(False))
+			self._mic_naam = apparaten.naam_van(self._apparaat_sleutel[0], True)
 		except Exception:
 			self._apparaat_sleutel = None
 		self.speaker = self._nieuwe_luidspreker()
