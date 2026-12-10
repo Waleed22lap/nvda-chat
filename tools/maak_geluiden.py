@@ -99,6 +99,8 @@ schrijf("bericht_hier", druppel(650, 1300, 0.2), 0.30)
 b = leeg(0.1); mix(b, marimba(784, 0.5), 0); mix(b, marimba(1175, 0.6), 0.11); schrijf("bericht", b, 0.35)
 # NVDA Community-bericht: één zacht glastoontje
 schrijf("community", glas(1046, 0.45), 0.25)
+# Iemand noemt je met @naam: drie heldere tonen omhoog
+b = leeg(0.1); mix(b, glas(1046, 0.4), 0); mix(b, glas(1318, 0.4), 0.09); mix(b, glas(1568, 0.6), 0.18); schrijf("vermelding", b, 0.4)
 # Zelf verstuurd: zachte woosh omhoog
 schrijf("verstuurd", zucht(0.22, True), 0.22)
 # Bestand binnen: twee houtklopjes
