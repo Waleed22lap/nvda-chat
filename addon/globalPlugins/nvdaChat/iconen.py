@@ -271,7 +271,7 @@ class GolvendeAchtergrond:
 			w, h = self.venster.GetClientSize()
 			gc = wx.GraphicsContext.Create(dc)
 			if gc and w > 0 and h > 0:
-				teken_golf(gc, w, h)
+				teken_golf(gc, w, h, donker=120)  # wat donkerder: chiquer en niet zo geel
 		except Exception:
 			try:
 				from logHandler import log

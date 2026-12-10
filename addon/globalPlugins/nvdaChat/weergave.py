@@ -22,7 +22,7 @@ VAK = wx.Colour(34, 34, 46)
 TEKST = wx.Colour(240, 240, 245)
 GRIJS = wx.Colour(160, 160, 175)
 GROEN = wx.Colour(46, 190, 90)
-EIGEN = wx.Colour(196, 148, 40)       # mijn ballonnen: goud
+EIGEN = wx.Colour(30, 86, 190)        # mijn ballonnen: diep blauw (minder geel, rustiger)
 ANDER = wx.Colour(44, 44, 58)         # ballonnen van de ander: donker
 
 ROOD = (215, 35, 60)
@@ -245,7 +245,7 @@ class _Weergave(wx.Window):
 class ChatLijstWeergave(_Weergave):
 	"""De chats zoals in WhatsApp: rondje met letters, naam vetgedrukt, laatste bericht, tijd en teller."""
 
-	DONKER = 205
+	DONKER = 225
 	HOOGTE = 66
 	LEEG = ""
 
@@ -315,7 +315,7 @@ class ChatLijstWeergave(_Weergave):
 class BerichtenWeergave(_Weergave):
 	"""Berichten als chatballonnen: die van jou rechts in goud, die van de ander links."""
 
-	DONKER = 150
+	DONKER = 195
 	LEEG = ""
 
 	def __init__(self, parent, bron, tekst_van, tijd_van, status_van, antwoord_van, groep, **kw):
@@ -411,7 +411,7 @@ class BerichtenWeergave(_Weergave):
 			gc.SetPen(wx.TRANSPARENT_PEN)
 			gc.FillPath(p)
 		tx, ty = x + 14, top + 8
-		tekstkleur = KAART if eigen and not midden else TEKST
+		tekstkleur = TEKST
 		if naam:
 			gc.SetFont(lettertype(9, vet=True), naamkleur(naam))
 			gc.DrawText(naam, tx, ty)
@@ -420,7 +420,7 @@ class BerichtenWeergave(_Weergave):
 			gc.SetPen(wx.TRANSPARENT_PEN)
 			gc.SetBrush(wx.Brush(wx.Colour(0, 0, 0, 45)))
 			gc.DrawRoundedRectangle(tx - 4, ty, bb - 20, 32, 6)
-			gc.SetBrush(wx.Brush(GOUD_LICHT if not eigen else KAART))
+			gc.SetBrush(wx.Brush(GOUD_LICHT))
 			gc.DrawRectangle(tx - 4, ty, 3, 32)
 			gc.SetFont(lettertype(8.5, schuin=True), tekstkleur)
 			gc.DrawText(_afkappen(gc, antw, bb - 34), tx + 4, ty + 8)
@@ -435,7 +435,7 @@ class BerichtenWeergave(_Weergave):
 			status = self.status_van(b) if eigen else ""
 			if status:
 				onder += "  " + status
-			gc.SetFont(lettertype(8), wx.Colour(60, 45, 10) if eigen else GRIJS)
+			gc.SetFont(lettertype(8), wx.Colour(200, 215, 245) if eigen else GRIJS)
 			ow = gc.GetTextExtent(onder)[0]
 			gc.DrawText(onder, x + bb - 12 - ow, top + bh - 20)
 

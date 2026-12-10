@@ -334,6 +334,9 @@ class ChatVenster(wx.Dialog):
 		self.naam_knop.SetFont(wg.lettertype(14, vet=True))
 		self.naam_knop.SetToolTip(_("Chat-opties"))
 		self.naam_knop.Bind(wx.EVT_BUTTON, self.bij_naam)
+		self.status_tekst = wx.StaticText(kaart, label="")
+		self.status_tekst.SetFont(wg.lettertype(9.5))
+		self.status_tekst.SetForegroundColour(wg.GRIJS)
 		k_bellen = bol(_("Be&llen"), self.bij_bellen, wg.GROEN, wg.sym_bellen, 40)
 		self.knop_chat_stil = bol(_("Niet storen voor deze chat aanzetten"), lambda e: self.wissel_chat_stil(),
 		                          wx.Colour(80, 70, 160), wg.sym_maan, 36)
@@ -388,7 +391,10 @@ class ChatVenster(wx.Dialog):
 		rechts = wx.BoxSizer(wx.VERTICAL)
 		koprij = wx.BoxSizer(wx.HORIZONTAL)
 		koprij.Add(self.knop_terug, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-		koprij.Add(self.naam_knop, 1, wx.ALIGN_CENTER_VERTICAL)
+		naamblok = wx.BoxSizer(wx.VERTICAL)
+		naamblok.Add(self.naam_knop, 0, wx.EXPAND)
+		naamblok.Add(self.status_tekst, 0, wx.LEFT, 6)
+		koprij.Add(naamblok, 1, wx.ALIGN_CENTER_VERTICAL)
 		for k in (self.knop_gesprek, self.knop_chat_stil, k_bellen):
 			koprij.Add(k, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
 		rechts.Add(koprij, 0, wx.EXPAND | wx.ALL, R)
@@ -478,6 +484,8 @@ class ChatVenster(wx.Dialog):
 		self.namen_in_lijst = [i["naam"] for i in items]
 		self._chat_items = items
 		self.chatlijst.SetItems([i["tekst"] for i in items])
+		if self.pagina == "chat" and self.huidige:
+			self.werk_kop_bij()  # status (online/offline) bovenaan bijwerken
 		if self.weergave == "oproepen":
 			pass  # bij oproepen niet naar de vorige chat springen (een naam kan vaak voorkomen)
 		elif oud in self.sleutels:
@@ -604,6 +612,49 @@ class ChatVenster(wx.Dialog):
 		self.wg.zet_tab(self.tab_oproepen, self.weergave == "oproepen")
 		self.herschik()
 
+	def chat_status(self, sleutel):
+		"""Korte status onder de naam: online, offline, niet storen, groep..."""
+		p = self.plugin
+		soort = chat_soort(sleutel)
+		if soort == "groep":
+			leden = len(p.groepen.get(sleutel[6:], {}).get("leden", ()))
+			tekst = _("Groep, %d leden") % leden if leden else _("Groep")
+			if p.groepsgesprekken.get(sleutel[6:]):
+				tekst += ", " + _("groepsgesprek bezig")
+			return tekst
+		if soort == "iedereen":
+			return _("NVDA Community (openbaar)")
+		if soort == "apparaten":
+			return _("Bestanden delen tussen telefoon en pc")
+		if sleutel in p.geblokkeerd:
+			return _("geblokkeerd")
+		if sleutel in p.niet_storen:
+			return _("Online") + ", " + _("niet storen") if sleutel in p.online else _("niet storen")
+		return _("Online") if sleutel in p.online else _("Offline")
+
+	def werk_kop_bij(self):
+		"""Naam en status bovenaan de chat. NVDA hoort ook dat je erop kunt drukken voor de chat-opties."""
+		sleutel = self.huidige
+		if not sleutel:
+			self.naam_knop.SetLabel(_("Kies een chat"))
+			self.status_tekst.SetLabel("")
+			return
+		naam = self.plugin.weergavenaam(sleutel)
+		status = self.chat_status(sleutel)
+		if self.naam_knop.GetLabel() != naam.replace("&", "&&"):
+			self.naam_knop.SetLabel(naam.replace("&", "&&"))
+		if self.status_tekst.GetLabel() != status:
+			self.status_tekst.SetLabel(status)
+			self.herschik()
+		# Wat NVDA voorleest (wordt niet getekend): naam, status en uitleg
+		try:
+			import ctypes
+			ctypes.windll.user32.SetWindowTextW(
+				self.naam_knop.GetHandle(),
+				_("%(naam)s. %(status)s. Druk op Enter voor de chat-opties") % {"naam": naam, "status": status})
+		except Exception:
+			pass
+
 	def werk_chat_stil_bij(self):
 		"""De maan-knop in de chat: niet storen alleen voor deze chat."""
 		stil = bool(self.huidige) and self.plugin.chat_stil(self.huidige)
@@ -666,7 +717,7 @@ class ChatVenster(wx.Dialog):
 			self.antwoord_op = None
 		self.huidige = sleutel
 		try:
-			self.naam_knop.SetLabel((self.plugin.weergavenaam(sleutel) if sleutel else _("Kies een chat")).replace("&", "&&"))
+			self.werk_kop_bij()
 			self.werk_chat_stil_bij()
 		except Exception:
 			pass
