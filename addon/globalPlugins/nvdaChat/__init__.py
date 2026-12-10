@@ -2719,6 +2719,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			try:
 				with urllib.request.urlopen(server_adres(server) + info["download"], timeout=120) as r, open(doel, "wb") as f:
 					f.write(r.read())
+				# Controleer of het gedownloade bestand echt de nieuwe versie is (anders niets installeren)
+				import re
+				import zipfile
+				with zipfile.ZipFile(doel) as z:
+					m = re.search(r"^version\s*=\s*(\S+)", z.read("manifest.ini").decode("utf-8", "replace"), re.M)
+				echt = m.group(1).strip("\"'") if m else ""
+				if als_getallen(echt) <= als_getallen(huidig):
+					wx.CallAfter(ui.message, _("De update is nog niet klaar op de server. Probeer het over een paar minuten opnieuw."))
+					return
 				wx.CallAfter(os.startfile, doel)
 			except Exception:
 				log.debugWarning("Patron Chat: update downloaden mislukt", exc_info=True)
