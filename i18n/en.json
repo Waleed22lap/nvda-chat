@@ -10,6 +10,7 @@
  "Called, not answered",
  "Called, declined by the other person",
  "Call",
+ "selected",
  "Incoming",
  "Outgoing",
  "Missed",
