@@ -1,7 +1,7 @@
 """Maakt de natuurlijke geluiden van NVDA Chat (wav, 44,1 kHz mono 16 bit)."""
 import math, random, struct, sys, wave, os
 
-R = 22050
+R = 32000
 random.seed(7)
 
 
@@ -26,6 +26,8 @@ def noot(f, dur, partials, aanslag=0.003, vol=1.0):
         a = min(1.0, t / aanslag)
         v = 0.0
         for verh, sterk, decay in partials:
+            if f * verh > R * 0.45:
+                continue  # boven de hoogste toon die past: weglaten (anders klinkt het vals)
             v += sterk * math.exp(-t / decay) * math.sin(2 * math.pi * f * verh * t)
         # zachte uitloop aan het eind (geen klik)
         staart = min(1.0, (n - i) / (R * 0.01))
@@ -150,13 +152,86 @@ def melodie(instrument, noten, dur):
     return b
 
 
+def galm(buf, nat=0.28, lengte=1.4):
+    """Zachte, warme galm (Schroeder): maakt de klank voller en 'duurder'."""
+    x = list(buf) + [0.0] * int(R * lengte)
+    n = len(x)
+    som = [0.0] * n
+    for vert, fb in ((0.0297, 0.80), (0.0371, 0.78), (0.0411, 0.76), (0.0437, 0.74)):
+        d = int(vert * R)
+        y = [0.0] * n
+        lp = 0.0
+        for i in range(n):
+            terug = y[i - d] if i >= d else 0.0
+            lp = lp * 0.4 + terug * 0.6  # hoge tonen in de galm dempen (warm)
+            y[i] = x[i] + fb * lp
+            som[i] += y[i]
+    for vert, g in ((0.005, 0.7), (0.0017, 0.7)):
+        d = int(vert * R)
+        y = [0.0] * n
+        for i in range(n):
+            xd = som[i - d] if i >= d else 0.0
+            yd = y[i - d] if i >= d else 0.0
+            y[i] = -g * som[i] + xd + g * yd
+        som = y
+    return [x[i] + som[i] * nat * 0.25 for i in range(n)]
+
+
+def koor(instrument, f, dur, vol=1.0, cent=6):
+    """Twee iets ontstemde lagen: breder en rijker geluid."""
+    a = instrument(f * 2 ** (cent / 1200), dur, vol * 0.55)
+    b = instrument(f * 2 ** (-cent / 1200), dur, vol * 0.55)
+    return [x + y for x, y in zip(a, b)]
+
+
+def kristal(f, dur=1.6, vol=1.0):
+    return noot(f, dur, [(1, 1.0, 0.9), (2.01, 0.4, 0.5), (3.0, 0.18, 0.3), (4.2, 0.1, 0.15), (5.43, 0.05, 0.08)], 0.002, vol)
+
+
+def lounge(f, dur=1.8, vol=1.0):
+    # Warme elektrische piano (Rhodes-achtig) met korte 'tine'-klank
+    return noot(f, dur, [(1, 1.0, 0.9), (2, 0.3, 0.45), (3, 0.08, 0.25), (14.1, 0.05, 0.015)], 0.004, vol)
+
+
+def gouden_harp(f, dur=1.6, vol=1.0):
+    return noot(f, dur, [(1, 1.0, 0.8), (2, 0.45, 0.45), (3, 0.22, 0.3), (4, 0.1, 0.2), (5, 0.05, 0.12)], 0.0015, vol)
+
+
+def bas(f, dur=1.2, vol=1.0):
+    return noot(f, dur, [(1, 1.0, 0.5), (2, 0.25, 0.3)], 0.01, vol)
+
+
+def compositie(lagen, lengte):
+    b = [0.0] * int(R * lengte)
+    for instrument, f, t, dur, vol in lagen:
+        mix(b, instrument(f, dur, vol), t)
+    return b
+
+
 # Beltonen (ongeveer 2 seconden, elke 3 seconden herhaald)
-schrijf("beltoon_marimba", melodie(marimba, ((659, 0), (784, 0.16), (988, 0.32), (784, 0.48), (1175, 0.64), (988, 0.9)), 0.7), 0.45)
-schrijf("beltoon_klokjes", melodie(klokje, ((784, 0), (988, 0.2), (1175, 0.4), (1568, 0.6), (1175, 1.0), (1568, 1.2)), 0.9), 0.4)
-schrijf("beltoon_harp", melodie(harp, ((523, 0), (659, 0.12), (784, 0.24), (1046, 0.36), (1318, 0.48), (1046, 0.9), (784, 1.02)), 1.0), 0.42)
-schrijf("beltoon_kalimba", melodie(kalimba, ((587, 0), (740, 0.18), (880, 0.36), (740, 0.54), (988, 0.72), (880, 1.08)), 0.8), 0.45)
-schrijf("beltoon_piano", melodie(epiano, ((523, 0), (659, 0), (784, 0), (587, 0.6), (740, 0.6), (880, 0.6), (659, 1.2), (784, 1.2), (988, 1.2)), 1.0), 0.4)
-schrijf("beltoon_zacht", melodie(glas, ((660, 0), (880, 0.3), (660, 0.9), (880, 1.2)), 0.6), 0.3)
+# El Patron (standaard): de marimba-melodie, nu met galm
+schrijf("beltoon_marimba", galm(melodie(marimba, ((659, 0), (784, 0.16), (988, 0.32), (784, 0.48), (1175, 0.64), (988, 0.9)), 0.7), 0.22, 0.8), 0.45)
+# Kristal: glinsterende kristallen klokjes, breed en helder
+schrijf("beltoon_kristal", galm(compositie([
+    (lambda f, d, v: koor(kristal, f, d, v), f, t, 1.4, v) for f, t, v in
+    ((1568, 0, 0.8), (1976, 0.14, 0.7), (2349, 0.28, 0.7), (3136, 0.42, 0.5), (2349, 0.8, 0.6), (1976, 0.94, 0.6), (2637, 1.08, 0.5))
+], 2.0), 0.35, 1.2), 0.38)
+# Gouden harp: arpeggio over een akkoord met zachte basnoot
+schrijf("beltoon_harp", galm(compositie(
+    [(bas, 131, 0, 1.6, 0.5)] +
+    [(lambda f, d, v: koor(gouden_harp, f, d, v, 4), f, t, 1.4, 0.7) for f, t in
+     ((523, 0), (659, 0.1), (784, 0.2), (988, 0.3), (1046, 0.4), (1318, 0.5), (1568, 0.6), (1318, 0.95), (1046, 1.05))],
+    2.0), 0.3, 1.2), 0.42)
+# Lounge piano: drie warme akkoorden (Cmaj9 - Am9 - Fmaj7) met bas
+schrijf("beltoon_piano", galm(compositie(
+    [(bas, 131, 0, 0.8, 0.6), (bas, 110, 0.6, 0.8, 0.6), (bas, 87, 1.2, 1.0, 0.6)] +
+    [(lounge, f, t, 1.3, 0.45) for t, akkoord in ((0, (330, 392, 494, 587)), (0.6, (262, 330, 392, 494)), (1.2, (220, 330, 440, 523)))
+     for f in akkoord],
+    2.2), 0.3, 1.2), 0.42)
+# Kalimba: houten tokkelklanken met galm
+schrijf("beltoon_kalimba", galm(compositie(
+    [(lambda f, d, v: koor(kalimba, f, d, v, 3), f, t, 0.9, 0.8) for f, t in
+     ((587, 0), (740, 0.16), (880, 0.32), (1175, 0.48), (880, 0.64), (988, 0.8), (740, 1.04))], 1.8), 0.3, 1.0), 0.45)
 
 # Gesprekstonen: gaat over (bij de ander), verbonden, opgehangen
 # Zacht (standaard)
@@ -166,10 +241,10 @@ for t in (0, 0.45):
 schrijf("gaat_over_zacht", b, 0.2)
 b = leeg(0.1); mix(b, klokje(784, 0.5), 0); mix(b, klokje(1175, 0.7), 0.12); schrijf("verbonden_zacht", b, 0.3)
 b = leeg(0.1); mix(b, glas(784, 0.4), 0); mix(b, glas(523, 0.55), 0.14); schrijf("opgehangen_zacht", b, 0.28)
-# Klokjes
-schrijf("gaat_over_klokjes", melodie(klokje, ((660, 0), (660, 0.4)), 0.6), 0.2)
-schrijf("verbonden_klokjes", melodie(klokje, ((880, 0), (1320, 0.1), (1760, 0.2)), 0.6), 0.28)
-schrijf("opgehangen_klokjes", melodie(klokje, ((1320, 0), (990, 0.12), (660, 0.24)), 0.7), 0.26)
+# Kristal
+schrijf("gaat_over_kristal", galm(melodie(kristal, ((1318, 0), (1568, 0.3)), 0.9), 0.3, 0.6), 0.18)
+schrijf("verbonden_kristal", galm(melodie(kristal, ((1046, 0), (1318, 0.08), (1568, 0.16), (2093, 0.24)), 0.9), 0.3, 0.6), 0.26)
+schrijf("opgehangen_kristal", galm(melodie(kristal, ((1568, 0), (1318, 0.12), (1046, 0.24)), 0.9), 0.3, 0.6), 0.24)
 # Marimba
 schrijf("gaat_over_marimba", melodie(marimba, ((392, 0), (494, 0.15)), 0.5), 0.25)
 schrijf("verbonden_marimba", melodie(marimba, ((523, 0), (659, 0.09), (784, 0.18), (1046, 0.27)), 0.5), 0.35)
