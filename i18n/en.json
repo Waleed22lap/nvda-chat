@@ -358,6 +358,7 @@
  "%s stays in your list because they are a favourite.",
  "%s stays in your list because you blocked this person.",
  "You have the latest version (%s)",
+ "The update is not ready on the server yet. Try again in a few minutes.",
  "Downloading the update failed",
  "Found: %s",
  "online",
