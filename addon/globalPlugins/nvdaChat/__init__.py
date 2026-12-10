@@ -42,6 +42,7 @@ config.conf.spec["nvdaChat"] = {
 	"meldTypen": "boolean(default=True)",
 	"spraakAutomatisch": "boolean(default=False)",
 	"nietStoren": "boolean(default=False)",
+	"vastgemaakt": "string_list(default=list())",
 	"echoOnderdrukking": "boolean(default=True)",
 	"belkwaliteit": "option('hoog', 'zuinig', default='hoog')",
 	"beltoon": "string(default='marimba')",
@@ -474,6 +475,10 @@ class ChatVenster(wx.Dialog):
 			item(_("Lid verwijderen..."), lambda: p.lid_verwijderen(gid, self))
 			item(_("Groep hernoemen..."), lambda: p.groep_hernoemen(gid, self))
 			item(_("Groep verlaten..."), lambda: p.groep_verlaten(gid, self))
+		if sleutel in p.vastgemaakt():
+			item(_("Losmaken"), lambda: p.maak_vast(sleutel, False))
+		else:
+			item(_("Vastmaken bovenaan (maximaal 5)"), lambda: p.maak_vast(sleutel, True))
 		if sleutel != "*":
 			item(_("Chat verwijderen..."), lambda: p.wis_chat(sleutel, self))
 		self.PopupMenu(menu)
@@ -1402,6 +1407,31 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		c = self.opslag.chats.get(sleutel) if self.opslag else None
 		return c["naam"] if c else sleutel
 
+	MAX_VAST = 5
+
+	def vastgemaakt(self):
+		return [str(x) for x in conf()["vastgemaakt"]]
+
+	def maak_vast(self, sleutel, vast):
+		lijst = self.vastgemaakt()
+		naam = self.weergavenaam(sleutel)
+		if vast:
+			if sleutel in lijst:
+				return
+			if len(lijst) >= self.MAX_VAST:
+				ui.message(_("Je kunt maximaal %d chats vastmaken. Maak eerst een andere chat los.") % self.MAX_VAST)
+				return
+			lijst.append(sleutel)
+			ui.message(_("%s is vastgemaakt bovenaan") % naam)
+		else:
+			if sleutel not in lijst:
+				return
+			lijst.remove(sleutel)
+			ui.message(_("%s is losgemaakt") % naam)
+		conf()["vastgemaakt"] = lijst
+		if self.venster:
+			self.venster.vul_chats()
+
 	def chat_overzicht(self):
 		if not self.opslag:
 			return []
@@ -1425,6 +1455,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					delen.append(_("online") if s in self.online else _("offline"))
 					if s in self.niet_storen:
 						delen.append(_("niet storen"))
+			vast = self.vastgemaakt()
+			if s in vast:
+				delen.insert(0, _("vastgemaakt"))
 			if c.get("ongelezen"):
 				delen.append(_("%d ongelezen") % c["ongelezen"])
 			berichten = c.get("berichten") or []
@@ -1433,7 +1466,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				delen.append((_("ik") + ": " if laatste.get("eigen") else "") + inhoud_tekst(laatste)[:60])
 			items.append({
 				"sleutel": s, "naam": naam, "tekst": ", ".join(delen),
-				"volgorde": (0 if s == "*" else 1 if self.contacten.get(s) else 2, -(c.get("laatst") or 0), naam.lower()),
+				# Vastgemaakte chats bovenaan (in volgorde van vastmaken), daarna de meest recente chat eerst
+				"volgorde": (vast.index(s) if s in vast else len(vast), -(c.get("laatst") or 0), naam.lower()),
 			})
 		items.sort(key=lambda i: i["volgorde"])
 		return items
@@ -1959,6 +1993,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		                  _("Chat verwijderen"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, parent) != wx.YES:
 			return
 		self.opslag.wis_chat(sleutel)
+		vast = self.vastgemaakt()
+		if sleutel in vast:
+			vast.remove(sleutel)
+			conf()["vastgemaakt"] = vast
 		melding = _("Chat met %s verwijderd") % naam
 		if chat_soort(sleutel) == "persoon" and sleutel in self.contacten:
 			if self.contacten[sleutel]:
