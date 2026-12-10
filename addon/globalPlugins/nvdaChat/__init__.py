@@ -281,10 +281,10 @@ class ChatVenster(wx.Dialog):
 		self.invoer = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_PROCESS_ENTER, size=(-1, 46))
 		self.invoer.SetHint(_("Typ een bericht"))
 		self.invoer.Bind(wx.EVT_TEXT, self.bij_typen)
-		k_versturen = knop(_("&Versturen"), self.bij_versturen)
-		k_versturen.SetDefault()
-		k_bestand = knop(_("Bestand &kiezen..."), self.bij_bestand_versturen)
+		# Zoals bij WhatsApp: zolang je niets typt staat hier de spraakbericht-knop, zodra je typt de verstuurknop.
+		self.knop_versturen = k_versturen = knop(_("&Versturen"), self.bij_versturen)
 		self.knop_opnemen = knop(_("Spraakbericht op&nemen"), self.bij_opnemen)
+		k_bestand = knop(_("Bestand &kiezen..."), self.bij_bestand_versturen)
 		# Acties bij de chat (bovenaan rechts)
 		k_bellen = knop(_("Be&llen"), self.bij_bellen)
 		k_zoeken = knop(_("&Doorzoeken..."), lambda e: self.bij_zoeken())
@@ -333,11 +333,9 @@ class ChatVenster(wx.Dialog):
 		invoerrij = wx.BoxSizer(wx.HORIZONTAL)
 		invoerrij.Add(self.invoer, 1, wx.EXPAND | wx.RIGHT, 4)
 		invoerrij.Add(k_versturen, 0, wx.EXPAND)
-		rechts.Add(invoerrij, 0, wx.EXPAND | wx.BOTTOM, 4)
-		extrarij = wx.BoxSizer(wx.HORIZONTAL)
-		extrarij.Add(k_bestand, 0, wx.RIGHT, 4)
-		extrarij.Add(self.knop_opnemen, 0)
-		rechts.Add(extrarij, 0)
+		invoerrij.Add(self.knop_opnemen, 0, wx.EXPAND)
+		invoerrij.Add(k_bestand, 0, wx.EXPAND | wx.LEFT, 4)
+		rechts.Add(invoerrij, 0, wx.EXPAND)
 
 		midden = wx.BoxSizer(wx.HORIZONTAL)
 		midden.Add(links, 0, wx.EXPAND | wx.RIGHT, RAND * 2)
@@ -368,6 +366,7 @@ class ChatVenster(wx.Dialog):
 
 		self.werk_gesprekknop_bij()
 		self.werk_niet_storen_bij()
+		self.werk_invoerknop_bij()
 		self.vul_chats()
 		if self.sleutels:
 			start = 0
@@ -764,8 +763,17 @@ class ChatVenster(wx.Dialog):
 			ui.message(_("Gekopieerd"))
 
 	# ---- versturen ----
+	def werk_invoerknop_bij(self):
+		"""Versturen of spraakbericht: ze vervangen elkaar (versturen alleen als er iets getypt is)."""
+		getypt = bool(self.invoer.GetValue().strip()) and not self.plugin.recorder.bezig
+		if self.knop_versturen.IsShown() != getypt:
+			self.knop_versturen.Show(getypt)
+			self.knop_opnemen.Show(not getypt)
+			self.Layout()
+
 	def bij_typen(self, event):
 		event.Skip()
+		self.werk_invoerknop_bij()
 		if not self.huidige or self.huidige in ("*", "apparaten") or not self.invoer.GetValue():
 			return
 		nu = time.time()
