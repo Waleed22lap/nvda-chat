@@ -101,49 +101,174 @@ class Recorder:
 		self.bezig = False
 
 
-class Speler:
-	def __init__(self):
-		self.pad = None
+import math as _math
+import operator as _operator
+import threading as _threading
+from array import array as _array
 
-	def speelt(self):
-		if not self.pad:
-			return False
-		try:
-			return _mci("status %s mode" % _SPELER) == "playing"
-		except GeluidFout:
-			return False
+
+def versnel_pcm(x, rate, snelheid):
+	"""Sneller afspelen zonder dat de stem hoger wordt (WSOLA: stukjes die netjes op elkaar aansluiten)."""
+	N = max(256, int(rate * 0.04)) // 2 * 2       # 40 ms per stukje
+	Hs = N // 2
+	Ha = Hs * snelheid
+	s = max(1, rate // 4000)                      # zoeken op een grovere versie: veel sneller
+	dec = x[::s]
+	L = max(8, Hs // s)                           # vergelijk 20 ms
+	D = max(2, int(rate * 0.006) // s)           # zoek 6 ms naar voren en naar achteren
+	w = [0.5 - 0.5 * _math.cos(2 * _math.pi * n / N) for n in range(N)]
+	frames = int((len(x) - N - D * s - 1) / Ha) if len(x) > N + D * s + 1 else 0
+	uit = [0.0] * (frames * Hs + N)
+	vorige = 0
+	mul = _operator.mul
+	for k in range(frames):
+		doel = int(k * Ha)
+		if k:
+			ref_i = (vorige + Hs) // s
+			ref = dec[ref_i:ref_i + L]
+			beste, beste_c = None, doel
+			basis = doel // s
+			for j in range(-D, D + 1):
+				i = basis + j
+				if i < 0 or i + L > len(dec):
+					continue
+				c = sum(map(mul, dec[i:i + L], ref))
+				if beste is None or c > beste:
+					beste, beste_c = c, i * s
+			pos = beste_c
+		else:
+			pos = 0
+		pos = max(0, min(pos, len(x) - N))
+		vorige = pos
+		o = k * Hs
+		stuk = list(map(mul, x[pos:pos + N], w))
+		uit[o:o + len(stuk)] = map(_operator.add, uit[o:o + len(stuk)], stuk)
+	return _array("h", (max(-32768, min(32767, int(v))) for v in uit))
+
+
+def _versneld_bestand(pad, snelheid):
+	"""Maakt (één keer) een versnelde kopie van een spraakbericht, met dezelfde toonhoogte."""
+	import hashlib
+	import tempfile
+	import wave
+	try:
+		mt = _os.path.getmtime(pad)
+	except OSError:
+		return None
+	naam = hashlib.md5(("%s|%s|%s" % (pad, mt, snelheid)).encode("utf-8")).hexdigest()[:16]
+	doel = _os.path.join(tempfile.gettempdir(), "patronchat_%s.wav" % naam)
+	if _os.path.exists(doel):
+		return doel
+	with wave.open(pad, "rb") as w:
+		kanalen, breedte, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+		data = w.readframes(n)
+	if breedte != 2:
+		return None
+	x = _array("h")
+	x.frombytes(data[: len(data) // 2 * 2])
+	if kanalen == 2:
+		x = _array("h", ((a + b) // 2 for a, b in zip(x[0::2], x[1::2])))
+	elif kanalen != 1:
+		return None
+	y = versnel_pcm(x, rate, snelheid)
+	tijdelijk = doel + ".tmp"
+	with wave.open(tijdelijk, "wb") as w:
+		w.setnchannels(1)
+		w.setsampwidth(2)
+		w.setframerate(rate)
+		w.writeframes(y.tobytes())
+	_os.replace(tijdelijk, doel)
+	return doel
+
+
+class Speler:
+	"""Speelt spraakberichten af. Sneller afspelen (1,5x, 2x) zonder dat de stem hoger wordt."""
 
 	snelheid = 1.0  # 1.0 = normaal, 1.5 = anderhalf keer zo snel
 
-	def speel(self, pad):
-		self.stop()
-		# 'mpegvideo' (DirectShow) kan sneller afspelen zonder hogere stem; lukt dat niet, dan gewoon 'waveaudio'.
-		try:
-			_mci('open "%s" type mpegvideo alias %s' % (pad, _SPELER))
-			self._snel = True
-		except GeluidFout:
-			_mci('open "%s" type waveaudio alias %s' % (pad, _SPELER))
-			self._snel = False
-		self.pad = pad
-		self._zet_snelheid()
-		_mci("play " + _SPELER)
+	def __init__(self):
+		self.pad = None          # het originele bericht
+		self._open = False       # is er iets geopend in MCI?
+		self._laden = False      # bezig met de versnelde versie maken
+		self._pauze_na_laden = False
+		self._afspeel_snelheid = 1.0
 
-	def _zet_snelheid(self):
-		if getattr(self, "_snel", False):
+	def speelt(self):
+		return self.stand() == "playing"
+
+	def speel(self, pad, vanaf_ms=0):
+		"""vanaf_ms: plek in het ORIGINELE bericht (milliseconden)."""
+		self.stop()
+		self.pad = pad
+		snelheid = self.snelheid
+		if abs(snelheid - 1.0) < 0.01:
+			self._start(pad, pad, 1.0, vanaf_ms)
+			return
+		self._laden = True
+		self._pauze_na_laden = False
+
+		def werk():
 			try:
-				_mci("set %s speed %d" % (_SPELER, int(self.snelheid * 1000)))
-			except GeluidFout:
-				pass
+				versneld = _versneld_bestand(pad, snelheid)
+			except Exception:
+				versneld = None
+			import wx
+			wx.CallAfter(self._na_laden, pad, versneld, snelheid, vanaf_ms)
+
+		_threading.Thread(target=werk, daemon=True).start()
+
+	def _na_laden(self, pad, versneld, snelheid, vanaf_ms):
+		if self.pad != pad or not self._laden:
+			return  # intussen iets anders gekozen of gestopt
+		self._laden = False
+		try:
+			if versneld:
+				self._start(pad, versneld, snelheid, vanaf_ms)
+			else:
+				self._start(pad, pad, 1.0, vanaf_ms)  # lukt versnellen niet: gewoon normaal
+			if self._pauze_na_laden:
+				self.pauze()
+		except GeluidFout:
+			pass
+
+	def _start(self, pad, bestand, snelheid, vanaf_ms):
+		_mci('open "%s" type waveaudio alias %s' % (bestand, _SPELER))
+		self._open = True
+		self._afspeel_snelheid = snelheid
+		_mci("set %s time format ms" % _SPELER)
+		start = int(vanaf_ms / snelheid) if vanaf_ms else 0
+		_mci(("play %s from %d" % (_SPELER, start)) if start else ("play " + _SPELER))
+
+	def positie_origineel(self):
+		"""Waar we zijn in het originele bericht (ms)."""
+		if not self._open:
+			return 0
+		try:
+			return int(int(_mci("status %s position" % _SPELER)) * self._afspeel_snelheid)
+		except (GeluidFout, ValueError):
+			return 0
 
 	def zet_snelheid(self, snelheid):
-		"""Verandert de snelheid, ook tijdens het afspelen."""
+		"""Verandert de snelheid; speelt er iets, dan gaat het verder op dezelfde plek."""
+		oud = self.snelheid
 		self.snelheid = snelheid
-		if self.pad:
-			self._zet_snelheid()
+		if self.pad and abs(oud - snelheid) > 0.01:
+			stand = self.stand()
+			if stand in ("playing", "paused"):
+				plek = self.positie_origineel()
+				pad = self.pad
+				self.speel(pad, plek)
+				if stand == "paused":
+					if self._laden:
+						self._pauze_na_laden = True
+					else:
+						self.pauze()
 
 	def stand(self):
 		"""'playing', 'paused', 'stopped' of '' (niets geladen)."""
-		if not self.pad:
+		if self._laden:
+			return "paused" if self._pauze_na_laden else "playing"
+		if not self.pad or not self._open:
 			return ""
 		try:
 			return _mci("status %s mode" % _SPELER)
@@ -151,19 +276,28 @@ class Speler:
 			return ""
 
 	def pauze(self):
+		if self._laden:
+			self._pauze_na_laden = True
+			return
 		_mci("pause " + _SPELER)
 
 	def verder(self):
+		if self._laden:
+			self._pauze_na_laden = False
+			return
 		_mci("resume " + _SPELER)
 
 	def opnieuw(self):
-		_mci("play %s from 0" % _SPELER)
+		if self._open:
+			_mci("play %s from 0" % _SPELER)
 
 	def stop(self):
+		self._laden = False
 		try:
 			_mci("close " + _SPELER)
 		except GeluidFout:
 			pass
+		self._open = False
 		self.pad = None
 
 

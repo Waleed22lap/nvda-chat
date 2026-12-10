@@ -333,7 +333,7 @@ class ChatVenster(wx.Dialog):
 		self.naam_knop.SetForegroundColour(wx.WHITE)
 		self.naam_knop.SetFont(wg.lettertype(14, vet=True))
 		self.naam_knop.SetToolTip(_("Chat-opties"))
-		self.naam_knop.Bind(wx.EVT_BUTTON, self.bij_chatmenu)
+		self.naam_knop.Bind(wx.EVT_BUTTON, self.bij_naam)
 		k_bellen = bol(_("Be&llen"), self.bij_bellen, wg.GROEN, wg.sym_bellen, 40)
 		self.knop_chat_stil = bol(_("Niet storen voor deze chat aanzetten"), lambda e: self.wissel_chat_stil(),
 		                          wx.Colour(80, 70, 160), wg.sym_maan, 36)
@@ -830,6 +830,67 @@ class ChatVenster(wx.Dialog):
 					self.toon_berichttekst()
 				break
 
+	def chat_acties(self, sleutel):
+		"""Alles wat je met een chat kunt doen (voor het menu en het venster Chat-info)."""
+		uit = []
+		p = self.plugin
+		soort = chat_soort(sleutel)
+		uit.append((_("Zoeken in berichten...\tCtrl+F"), self.bij_zoeken))
+		if soort == "persoon":
+			naam = p.weergavenaam(sleutel)
+			uit.append((_("Bellen"), lambda: p.bel(naam)))
+			if sleutel in p.contacten:
+				if p.contacten[sleutel]:
+					uit.append((_("Niet meer als favoriet"), lambda: p.contact_actie(naam, "geen_favoriet")))
+				else:
+					uit.append((_("Als favoriet markeren"), lambda: p.contact_actie(naam, "favoriet")))
+				uit.append((_("Uit contacten verwijderen"), lambda: p.contact_actie(naam, "verwijderen")))
+			else:
+				uit.append((_("Aan contacten toevoegen"), lambda: p.contact_actie(naam, "toevoegen")))
+				uit.append((_("Als favoriet markeren"), lambda: p.contact_actie(naam, "favoriet")))
+			if p.chat_stil(sleutel):
+				uit.append((_("Niet storen voor deze chat uitzetten"), lambda: (p.zet_chat_stil(sleutel, False), self.werk_chat_stil_bij())))
+			else:
+				uit.append((_("Niet storen voor deze chat aanzetten"), lambda: (p.zet_chat_stil(sleutel, True), self.werk_chat_stil_bij())))
+			if sleutel in p.geblokkeerd:
+				uit.append((_("Deblokkeren"), lambda: p.blokkeer(naam, False)))
+			else:
+				uit.append((_("Blokkeren..."), lambda: p.blokkeer(naam, True)))
+		elif soort == "groep":
+			gid = sleutel[6:]
+			uit.append((_("Groepsgesprek starten of meedoen"), lambda: p.groepsgesprek(gid)))
+			if gid in conf()["gedempteGroepen"]:
+				uit.append((_("Meldingen weer aanzetten"), lambda: p.demp_groep(gid, False)))
+			else:
+				uit.append((_("Meldingen dempen (alleen nog bij @vermelding)"), lambda: p.demp_groep(gid, True)))
+			uit.append((_("Leden bekijken"), lambda: p.toon_leden(gid)))
+			uit.append((_("Leden toevoegen..."), lambda: p.leden_toevoegen(gid, self)))
+			uit.append((_("Lid verwijderen..."), lambda: p.lid_verwijderen(gid, self)))
+			uit.append((_("Groep hernoemen..."), lambda: p.groep_hernoemen(gid, self)))
+			uit.append((_("Groep verlaten..."), lambda: p.groep_verlaten(gid, self)))
+		if soort == "apparaten":
+			uit.append((_("Link voor je telefoon kopiëren"), lambda: p.telefoonlink_kopieren(uitleg=True)))
+		if sleutel in p.vastgemaakt():
+			uit.append((_("Losmaken"), lambda: p.maak_vast(sleutel, False)))
+		else:
+			uit.append((_("Vastmaken bovenaan (maximaal 5)"), lambda: p.maak_vast(sleutel, True)))
+		if sleutel not in ("*", "apparaten"):
+			uit.append((_("Chat verwijderen..."), lambda: p.wis_chat(sleutel, self)))
+		elif sleutel == "apparaten":
+			uit.append((_("Geschiedenis wissen..."), lambda: p.wis_chat(sleutel, self)))
+		return uit
+
+	def bij_naam(self, event):
+		"""Druk op de naam bovenaan: venster met alles over deze chat."""
+		if not self.huidige:
+			return
+		dlg = ChatInfoVenster(self, self.plugin.weergavenaam(self.huidige), self.chat_acties(self.huidige))
+		dlg.ShowModal()
+		gekozen = dlg.gekozen
+		dlg.Destroy()
+		if gekozen:
+			wx.CallAfter(gekozen)
+
 	# ---- chatmenu (toepassingstoets of Shift+F10 op de chatlijst) ----
 	def bij_chatmenu(self, event):
 		sleutel = self.huidige
@@ -869,49 +930,8 @@ class ChatVenster(wx.Dialog):
 					self.Bind(wx.EVT_MENU, lambda e, sn=sn: self.plugin.zet_snelheid(sn), mi)
 				menu.AppendSubMenu(sub, _("Afspeelsnelheid (wisselen met Ctrl+S)"))
 			menu.AppendSeparator()
-		item(_("Zoeken in berichten...\tCtrl+F"), self.bij_zoeken)
-		if soort == "persoon":
-			naam = p.weergavenaam(sleutel)
-			item(_("Bellen"), lambda: p.bel(naam))
-			if sleutel in p.contacten:
-				if p.contacten[sleutel]:
-					item(_("Niet meer als favoriet"), lambda: p.contact_actie(naam, "geen_favoriet"))
-				else:
-					item(_("Als favoriet markeren"), lambda: p.contact_actie(naam, "favoriet"))
-				item(_("Uit contacten verwijderen"), lambda: p.contact_actie(naam, "verwijderen"))
-			else:
-				item(_("Aan contacten toevoegen"), lambda: p.contact_actie(naam, "toevoegen"))
-				item(_("Als favoriet markeren"), lambda: p.contact_actie(naam, "favoriet"))
-			if p.chat_stil(sleutel):
-				item(_("Niet storen voor deze chat uitzetten"), lambda: (p.zet_chat_stil(sleutel, False), self.werk_chat_stil_bij()))
-			else:
-				item(_("Niet storen voor deze chat aanzetten"), lambda: (p.zet_chat_stil(sleutel, True), self.werk_chat_stil_bij()))
-			if sleutel in p.geblokkeerd:
-				item(_("Deblokkeren"), lambda: p.blokkeer(naam, False))
-			else:
-				item(_("Blokkeren..."), lambda: p.blokkeer(naam, True))
-		elif soort == "groep":
-			gid = sleutel[6:]
-			item(_("Groepsgesprek starten of meedoen"), lambda: p.groepsgesprek(gid))
-			if gid in conf()["gedempteGroepen"]:
-				item(_("Meldingen weer aanzetten"), lambda: p.demp_groep(gid, False))
-			else:
-				item(_("Meldingen dempen (alleen nog bij @vermelding)"), lambda: p.demp_groep(gid, True))
-			item(_("Leden bekijken"), lambda: p.toon_leden(gid))
-			item(_("Leden toevoegen..."), lambda: p.leden_toevoegen(gid, self))
-			item(_("Lid verwijderen..."), lambda: p.lid_verwijderen(gid, self))
-			item(_("Groep hernoemen..."), lambda: p.groep_hernoemen(gid, self))
-			item(_("Groep verlaten..."), lambda: p.groep_verlaten(gid, self))
-		if soort == "apparaten":
-			item(_("Link voor je telefoon kopiëren"), lambda: p.telefoonlink_kopieren(uitleg=True))
-		if sleutel in p.vastgemaakt():
-			item(_("Losmaken"), lambda: p.maak_vast(sleutel, False))
-		else:
-			item(_("Vastmaken bovenaan (maximaal 5)"), lambda: p.maak_vast(sleutel, True))
-		if sleutel not in ("*", "apparaten"):
-			item(_("Chat verwijderen..."), lambda: p.wis_chat(sleutel, self))
-		elif sleutel == "apparaten":
-			item(_("Geschiedenis wissen..."), lambda: p.wis_chat(sleutel, self))
+		for label, functie in self.chat_acties(sleutel):
+			item(label, functie)
 		self.PopupMenu(menu)
 		menu.Destroy()
 
@@ -1864,6 +1884,49 @@ class KlassiekVenster(wx.Dialog):
 			wx.CallLater(300, gesprek.toon, True)
 
 
+class ChatInfoVenster(wx.Dialog):
+	"""Venster als je op de naam drukt: alle opties voor deze chat als knoppen onder elkaar (met Tab doorheen)."""
+
+	def __init__(self, parent, naam, acties):
+		super().__init__(parent, title=naam)
+		self.gekozen = None
+		try:
+			from . import weergave as wg
+			self.SetBackgroundColour(wg.KAART)
+		except Exception:
+			wg = None
+		hoofd = wx.BoxSizer(wx.VERTICAL)
+		kop = wx.StaticText(self, label=naam.replace("&", "&&"))
+		f = kop.GetFont()
+		f.SetPointSize(f.GetPointSize() + 6)
+		kop.SetFont(f.Bold())
+		if wg:
+			kop.SetForegroundColour(wg.GOUD)
+		hoofd.Add(kop, 0, wx.ALL | wx.ALIGN_CENTER_HORIZONTAL, 14)
+		eerste = None
+		for label, functie in acties:
+			tekst = label.split("\t")[0]
+			k = wx.Button(self, label=tekst, style=wx.BU_LEFT)
+			k.SetMinSize((320, 34))
+			if wg:
+				k.SetBackgroundColour(wg.VAK)
+				k.SetForegroundColour(wg.TEKST)
+			k.Bind(wx.EVT_BUTTON, lambda e, f=functie: self._kies(f))
+			hoofd.Add(k, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+			eerste = eerste or k
+		sluit = wx.Button(self, wx.ID_CANCEL, label=_("Sluiten"))
+		hoofd.Add(sluit, 0, wx.ALL | wx.ALIGN_RIGHT, 12)
+		self.SetSizer(hoofd)
+		hoofd.Fit(self)
+		self.SetEscapeId(wx.ID_CANCEL)
+		self.CentreOnParent()
+		(eerste or sluit).SetFocus()
+
+	def _kies(self, functie):
+		self.gekozen = functie
+		self.EndModal(wx.ID_OK)
+
+
 class ZoekBerichtenVenster(wx.Dialog):
 	"""Zoeken in alle berichten op deze computer (tekst, bestandsnamen, afzender)."""
 
@@ -2486,16 +2549,30 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._typen_gemeld = {}
 		self._update_gevraagd = False
 		self._update_timer = None
-		self.oproepen = self._laad_oproepen()
-		self._ruim_oude_spraak_op()
+		self.oproepen = []
 		NVDASettingsDialog.categoryClasses.append(ChatInstellingen)
 		self._bewaar_timer = wx.PyTimer(self._bewaar)
 		self._bewaar_timer.Start(5000)
-		self.verbind()
+		# Pas na een paar seconden starten: zo heeft NVDA eerst de tijd om zelf rustig op te starten
+		# (geen haperingen of 'opnieuw opstarten' meer nodig).
+		wx.CallLater(2500, self._start_later)
 		if conf()["updates"]:
 			wx.CallLater(30000, self.zoek_update)
 			self._update_timer = wx.PyTimer(self.zoek_update)
 			self._update_timer.Start(6 * 3600 * 1000)
+
+	def _start_later(self):
+		if GlobalPlugin.huidige is not self:
+			return  # NVDA is intussen al afgesloten of opnieuw gestart
+		try:
+			self.oproepen = self._laad_oproepen()
+		except Exception:
+			log.warning("Patron Chat: oproepen laden mislukt", exc_info=True)
+		try:
+			self.verbind()
+		except Exception:
+			log.error("Patron Chat: verbinden bij het starten mislukt", exc_info=True)
+		threading.Thread(target=self._ruim_oude_spraak_op, daemon=True).start()
 
 	def _bewaar(self):
 		if self.opslag:
