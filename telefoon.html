@@ -35,7 +35,7 @@
   <!-- Inloggen -->
   <section id="inloggen" aria-labelledby="kop-inloggen">
     <h2 id="kop-inloggen" data-t="inloggenKop">Inloggen</h2>
-    <p class="klein" data-t="uitleg">Log in met je Patron Chat-account. Daarna kun je bestanden delen tussen je telefoon en je laptop.</p>
+    <p class="klein" data-t="uitleg">Log in met je Patron Chat-account. Daarna kun je bestanden delen tussen je telefoon en je pc.</p>
     <form id="inlogformulier">
       <label for="naam" data-t="naam">Naam</label>
       <input id="naam" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" required>
@@ -48,16 +48,16 @@
   <!-- Delen -->
   <section id="delen" class="verborgen" aria-labelledby="kop-sturen">
     <p id="ingelogd" class="klein"></p>
-    <h2 id="kop-sturen" data-t="sturenKop">Naar je laptop sturen</h2>
+    <h2 id="kop-sturen" data-t="sturenKop">Naar je pc sturen</h2>
     <label for="bestanden" data-t="kies">Kies bestanden (foto's, documenten, alles tot 1 GB)</label>
     <input id="bestanden" type="file" multiple>
-    <button id="stuurBestanden" type="button" data-t="stuurBestanden">Bestanden naar laptop sturen</button>
+    <button id="stuurBestanden" type="button" data-t="stuurBestanden">Bestanden naar pc sturen</button>
     <label for="tekst" data-t="tekstLabel">Of stuur een tekst of link</label>
     <textarea id="tekst"></textarea>
-    <button id="stuurTekst" type="button" data-t="stuurTekst">Tekst naar laptop sturen</button>
+    <button id="stuurTekst" type="button" data-t="stuurTekst">Tekst naar pc sturen</button>
 
     <h2 id="kop-lijst" data-t="lijstKop">Gedeeld tussen je apparaten</h2>
-    <p class="klein" data-t="lijstUitleg">Bestanden van je laptop kun je hier downloaden. Bestanden blijven een paar dagen bewaard.</p>
+    <p class="klein" data-t="lijstUitleg">Bestanden van je pc kun je hier downloaden. Bestanden blijven een paar dagen bewaard.</p>
     <button id="vernieuw" type="button" class="tweede" data-t="vernieuw">Lijst vernieuwen</button>
     <ul id="lijst" aria-labelledby="kop-lijst"></ul>
     <button id="uitloggen" type="button" class="tweede" data-t="uitloggen">Uitloggen</button>
@@ -67,32 +67,32 @@
 "use strict";
 const T = {
   nl: {
-    inloggenKop: "Inloggen", uitleg: "Log in met je Patron Chat-account. Daarna kun je bestanden delen tussen je telefoon en je laptop.",
-    naam: "Naam", wachtwoord: "Wachtwoord", inloggen: "Inloggen", sturenKop: "Naar je laptop sturen",
-    kies: "Kies bestanden (foto's, documenten, alles tot 1 GB)", stuurBestanden: "Bestanden naar laptop sturen",
-    tekstLabel: "Of stuur een tekst of link", stuurTekst: "Tekst naar laptop sturen", lijstKop: "Gedeeld tussen je apparaten",
-    lijstUitleg: "Bestanden van je laptop kun je hier downloaden. Bestanden blijven een paar dagen bewaard.",
+    inloggenKop: "Inloggen", uitleg: "Log in met je Patron Chat-account. Daarna kun je bestanden delen tussen je telefoon en je pc.",
+    naam: "Naam", wachtwoord: "Wachtwoord", inloggen: "Inloggen", sturenKop: "Naar je pc sturen",
+    kies: "Kies bestanden (foto's, documenten, alles tot 1 GB)", stuurBestanden: "Bestanden naar pc sturen",
+    tekstLabel: "Of stuur een tekst of link", stuurTekst: "Tekst naar pc sturen", lijstKop: "Gedeeld tussen je apparaten",
+    lijstUitleg: "Bestanden van je pc kun je hier downloaden. Bestanden blijven een paar dagen bewaard.",
     vernieuw: "Lijst vernieuwen", uitloggen: "Uitloggen", ingelogd: "Ingelogd als {0}.", bezigInloggen: "Bezig met inloggen…",
     welkom: "Ingelogd als {0}.", fout: "Er ging iets mis: {0}", geenInternet: "Geen verbinding met de server. Probeer het opnieuw.",
-    kiesEerst: "Kies eerst een of meer bestanden.", versturen: "{0} wordt verstuurd: {1} procent", verstuurd: "{0} is naar je laptop gestuurd.",
-    alles: "Klaar: {0} bestanden verstuurd.", typEerst: "Typ eerst een tekst.", tekstVerstuurd: "Tekst naar je laptop gestuurd.",
-    leeg: "Nog niets gedeeld.", vanTelefoon: "van telefoon", vanLaptop: "van laptop", downloaden: "Downloaden: {0}",
+    kiesEerst: "Kies eerst een of meer bestanden.", versturen: "{0} wordt verstuurd: {1} procent", verstuurd: "{0} is naar je pc gestuurd.",
+    alles: "Klaar: {0} bestanden verstuurd.", typEerst: "Typ eerst een tekst.", tekstVerstuurd: "Tekst naar je pc gestuurd.",
+    leeg: "Nog niets gedeeld.", vanTelefoon: "van telefoon", vanLaptop: "van pc", downloaden: "Downloaden: {0}",
     nietMeer: "niet meer beschikbaar", kopieer: "Kopiëren", gekopieerd: "Gekopieerd.", uitgelogd: "Je bent uitgelogd.",
-    lijstBijgewerkt: "Lijst bijgewerkt: {0} items.", nieuw: "Nieuw van je laptop: {0}", ontwaakt: "De server wordt wakker, even geduld…"
+    lijstBijgewerkt: "Lijst bijgewerkt: {0} items.", nieuw: "Nieuw van je pc: {0}", ontwaakt: "De server wordt wakker, even geduld…"
   },
   en: {
-    inloggenKop: "Sign in", uitleg: "Sign in with your Patron Chat account. Then you can share files between your phone and your laptop.",
-    naam: "Name", wachtwoord: "Password", inloggen: "Sign in", sturenKop: "Send to your laptop",
-    kies: "Choose files (photos, documents, anything up to 1 GB)", stuurBestanden: "Send files to laptop",
-    tekstLabel: "Or send a text or link", stuurTekst: "Send text to laptop", lijstKop: "Shared between your devices",
-    lijstUitleg: "You can download files from your laptop here. Files are kept for a few days.",
+    inloggenKop: "Sign in", uitleg: "Sign in with your Patron Chat account. Then you can share files between your phone and your PC.",
+    naam: "Name", wachtwoord: "Password", inloggen: "Sign in", sturenKop: "Send to your PC",
+    kies: "Choose files (photos, documents, anything up to 1 GB)", stuurBestanden: "Send files to PC",
+    tekstLabel: "Or send a text or link", stuurTekst: "Send text to PC", lijstKop: "Shared between your devices",
+    lijstUitleg: "You can download files from your PC here. Files are kept for a few days.",
     vernieuw: "Refresh list", uitloggen: "Sign out", ingelogd: "Signed in as {0}.", bezigInloggen: "Signing in…",
     welkom: "Signed in as {0}.", fout: "Something went wrong: {0}", geenInternet: "No connection to the server. Please try again.",
-    kiesEerst: "Choose one or more files first.", versturen: "Sending {0}: {1} percent", verstuurd: "{0} was sent to your laptop.",
-    alles: "Done: {0} files sent.", typEerst: "Type a text first.", tekstVerstuurd: "Text sent to your laptop.",
-    leeg: "Nothing shared yet.", vanTelefoon: "from phone", vanLaptop: "from laptop", downloaden: "Download: {0}",
+    kiesEerst: "Choose one or more files first.", versturen: "Sending {0}: {1} percent", verstuurd: "{0} was sent to your PC.",
+    alles: "Done: {0} files sent.", typEerst: "Type a text first.", tekstVerstuurd: "Text sent to your PC.",
+    leeg: "Nothing shared yet.", vanTelefoon: "from phone", vanLaptop: "from PC", downloaden: "Download: {0}",
     nietMeer: "no longer available", kopieer: "Copy", gekopieerd: "Copied.", uitgelogd: "You are signed out.",
-    lijstBijgewerkt: "List updated: {0} items.", nieuw: "New from your laptop: {0}", ontwaakt: "The server is waking up, please wait…"
+    lijstBijgewerkt: "List updated: {0} items.", nieuw: "New from your PC: {0}", ontwaakt: "The server is waking up, please wait…"
   },
   ar: {
     inloggenKop: "تسجيل الدخول", uitleg: "سجّل الدخول بحساب Patron Chat. بعدها يمكنك مشاركة الملفات بين هاتفك وحاسوبك.",

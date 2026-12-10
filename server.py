@@ -1005,7 +1005,7 @@ class Handler(BaseHTTPRequestHandler):
             zout = secrets.token_hex(16)
             h = hash_wachtwoord(wachtwoord, zout)
             with lock:
-                if nk in namen:
+                if nk in namen or is_beschermde_naam(naam):
                     raise Fout(409, "Deze naam is al in gebruik. Kies een andere naam.")
                 begin = hoogste_id()
                 db.uitvoeren("INSERT INTO gebruikers (naam_klein, naam, hash, zout, aangemaakt, cursor, email) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1453,6 +1453,17 @@ class Handler(BaseHTTPRequestHandler):
                 extra["duur"] = duur
             id_ = bewaar_bericht(nk, aan, soort, naam, extra)
             self.stuur_json(200, {"ok": True, "id": id_, "bestand_id": bid})
+
+
+BESCHERMDE_NAMEN = ("patron", "saad")
+
+
+def is_beschermde_naam(naam):
+    """'Patron' en 'Saad' zijn van ons: nieuwe accounts mogen die woorden niet in hun naam hebben
+    (ook niet als 'P a t r o n' of 'patr0n'). Bestaande accounts blijven gewoon werken."""
+    t = naam.lower().translate(str.maketrans("0134@$5", "oieaass"))
+    t = "".join(c for c in t if c.isalnum())
+    return any(w in t for w in BESCHERMDE_NAMEN)
 
 
 def addon_versie_van_bestand(pad):
