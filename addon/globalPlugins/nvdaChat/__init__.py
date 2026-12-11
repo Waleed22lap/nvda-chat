@@ -432,8 +432,7 @@ class ChatVenster(wx.Dialog):
 		naamblok.Add(self.naam_knop, 0, wx.EXPAND)
 		naamblok.Add(self.status_tekst, 0, wx.LEFT, 6)
 		koprij.Add(naamblok, 1, wx.ALIGN_CENTER_VERTICAL)
-		self.knop_chat_stil.Hide()  # niet storen per chat staat alleen nog in de instellingen
-		for k in (self.knop_gesprek, k_bellen):
+		for k in (self.knop_gesprek, self.knop_chat_stil, k_bellen):
 			koprij.Add(k, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
 		rechts.Add(koprij, 0, wx.EXPAND | wx.ALL, R)
 		rechts.Add(self.berichtweergave or self.lijst, 1, wx.EXPAND)
@@ -1031,6 +1030,10 @@ class ChatVenster(wx.Dialog):
 			else:
 				uit.append((_("Aan contacten toevoegen"), lambda: p.contact_actie(naam, "toevoegen")))
 				uit.append((_("Als favoriet markeren"), lambda: p.contact_actie(naam, "favoriet")))
+			if p.chat_stil(sleutel):
+				uit.append((_("Niet storen voor deze chat uitzetten"), lambda: (p.zet_chat_stil(sleutel, False), self.werk_chat_stil_bij())))
+			else:
+				uit.append((_("Niet storen voor deze chat aanzetten"), lambda: (p.zet_chat_stil(sleutel, True), self.werk_chat_stil_bij())))
 			if sleutel in p.geblokkeerd:
 				uit.append((_("Deblokkeren"), lambda: p.blokkeer(naam, False)))
 			else:
