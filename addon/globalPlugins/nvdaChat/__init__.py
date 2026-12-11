@@ -822,7 +822,8 @@ class ChatVenster(wx.Dialog):
 			ui.message(_("Kies eerst een chat"))
 			return
 		self.toon_chatscherm()
-		(self.invoer if naar_invoer or not self.lijst.GetCount() else self.lijst).SetFocus()
+		# Zoals WhatsApp: meteen in het typveld. Met Shift+Tab ga je naar de berichten.
+		self.invoer.SetFocus()
 
 	def kies_chat(self, sleutel):
 		if sleutel != self.huidige:
