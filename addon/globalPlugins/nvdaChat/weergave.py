@@ -468,7 +468,7 @@ class ChatLijstWeergave(_Weergave):
 			vx += 24 if vinkjes != "verstuurd" else 17
 		icoon = it.get("icoon")
 		sym = {"oproep": sym_telefoon, "oproep_gemist": sym_telefoon, "spraak": sym_microfoon, "foto": sym_camera,
-		       "video": sym_video, "document": sym_document, "bestand": sym_paperclip, "link": sym_link}.get(icoon)
+		       "document": sym_document, "bestand": sym_paperclip, "link": sym_link}.get(icoon)
 		if sym:
 			s_ = 22.0
 			gc.PushState()
@@ -1218,3 +1218,55 @@ def sym_link(gc, s, kleur):
 	gc.SetBrush(wx.TRANSPARENT_BRUSH)
 	gc.DrawRoundedRectangle(s * 0.20, s * 0.40, s * 0.34, s * 0.20, s * 0.10)
 	gc.DrawRoundedRectangle(s * 0.46, s * 0.40, s * 0.34, s * 0.20, s * 0.10)
+
+
+def sym_ophangen(gc, s, kleur):
+	"""Telefoonhoorn liggend (ophangen of weigeren)."""
+	gc.SetPen(wx.Pen(kleur, max(3, int(s * 0.11))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.24, s * 0.58)
+	p.AddCurveToPoint(s * 0.30, s * 0.40, s * 0.70, s * 0.40, s * 0.76, s * 0.58)
+	gc.StrokePath(p)
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	gc.DrawRoundedRectangle(s * 0.20, s * 0.54, s * 0.14, s * 0.10, s * 0.03)
+	gc.DrawRoundedRectangle(s * 0.66, s * 0.54, s * 0.14, s * 0.10, s * 0.03)
+
+
+def sym_scherm(gc, s, kleur):
+	"""Beeldscherm met een pijltje omhoog (scherm delen)."""
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.22, s * 0.26, s * 0.56, s * 0.38, s * 0.05)
+	gc.StrokeLine(s * 0.40, s * 0.74, s * 0.60, s * 0.74)
+	gc.StrokeLine(s * 0.50, s * 0.64, s * 0.50, s * 0.74)
+	gc.StrokeLine(s * 0.50, s * 0.36, s * 0.50, s * 0.54)
+	gc.StrokeLine(s * 0.50, s * 0.36, s * 0.43, s * 0.43)
+	gc.StrokeLine(s * 0.50, s * 0.36, s * 0.57, s * 0.43)
+
+
+def sym_luidspreker(gc, s, kleur):
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.24, s * 0.42)
+	p.AddLineToPoint(s * 0.34, s * 0.42)
+	p.AddLineToPoint(s * 0.48, s * 0.30)
+	p.AddLineToPoint(s * 0.48, s * 0.70)
+	p.AddLineToPoint(s * 0.34, s * 0.58)
+	p.AddLineToPoint(s * 0.24, s * 0.58)
+	p.CloseSubpath()
+	gc.FillPath(p)
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.05))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	for r in (0.12, 0.22):
+		q = gc.CreatePath()
+		q.AddArc(s * 0.50, s * 0.50, s * r, -0.8, 0.8, True)
+		gc.StrokePath(q)
+
+
+def sym_mic_uit(gc, s, kleur):
+	sym_microfoon(gc, s, kleur)
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.StrokeLine(s * 0.28, s * 0.24, s * 0.72, s * 0.76)

@@ -221,8 +221,6 @@ def voorbeeld_icoon(b):
 		naam = (b.get("tekst") or "").lower()
 		if naam.endswith((".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic")):
 			return "foto"
-		if naam.endswith((".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".3gp", ".wmv")):
-			return "video"
 		if naam.endswith((".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".csv")):
 			return "document"
 		return "bestand"

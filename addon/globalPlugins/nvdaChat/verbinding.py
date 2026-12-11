@@ -258,6 +258,24 @@ class Verbinding:
 	def audio_url(self, gesprek_id):
 		return "%s/audio?token=%s&gesprek=%s" % (self.server, quote(self.token or ""), quote(gesprek_id))
 
+	# ---- scherm delen ----
+	def scherm_sturen(self, gesprek_id, jpg):
+		"""Stuur een beeld van je scherm (jpg). Leeg = stoppen met delen."""
+		url = "%s/scherm?token=%s&gesprek=%s" % (self.server, quote(self.token or ""), quote(gesprek_id))
+		req = urllib.request.Request(url, data=jpg or b"", method="POST",
+		                             headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(jpg or b""))})
+		with _open(req, 15) as antwoord:
+			return json.loads(antwoord.read().decode("utf-8"))
+
+	def scherm_halen(self, gesprek_id, na=0):
+		"""Nieuwste beeld van de ander. Geeft (deelt_de_ander, nummer, jpg of None)."""
+		url = "%s/scherm?token=%s&gesprek=%s&na=%d" % (self.server, quote(self.token or ""), quote(gesprek_id), na)
+		with _open(urllib.request.Request(url, method="GET"), 15) as antwoord:
+			deelt = antwoord.headers.get("X-Delen") == "1"
+			if antwoord.status == 204:
+				return deelt, na, None
+			return deelt, int(antwoord.headers.get("X-Nr") or 0), antwoord.read()
+
 	# ---- bestanden ----
 	def bestand_versturen(self, pad, aan="*", bij_voortgang=None, extra=None):
 		naam = os.path.basename(pad)

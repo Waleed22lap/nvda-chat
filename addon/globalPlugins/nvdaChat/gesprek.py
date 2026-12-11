@@ -58,29 +58,43 @@ class GesprekVenster(wx.Dialog):
 		self.ander_deelt = False
 		self.hoog = config.conf["nvdaChat"]["belkwaliteit"] == "hoog"
 
+		self.scherm_deler = None
+		self.scherm_kijker = None
+		from . import weergave as wg
+		self.wg = wg
+		self.SetBackgroundColour(wx.Colour(24, 24, 28))
+		self.SetForegroundColour(wx.WHITE)
 		hoofd = wx.BoxSizer(wx.VERTICAL)
-		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
-		self.statusveld = helper.addLabeledControl(
-			_("Status"), wx.TextCtrl, style=wx.TE_READONLY | wx.TE_MULTILINE, size=(400, 60)
-		)
-		knoppen = guiHelper.ButtonHelper(wx.HORIZONTAL)
-		self.knop_opnemen = knoppen.addButton(self, label=_("&Opnemen"))
-		self.knop_opnemen.Bind(wx.EVT_BUTTON, self.bij_opnemen)
-		self.knop_weigeren = knoppen.addButton(self, label=_("&Weigeren"))
-		self.knop_weigeren.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
-		self.knop_dempen = knoppen.addButton(self, label=_("Microfoon &dempen"))
-		self.knop_dempen.Bind(wx.EVT_BUTTON, self.bij_dempen)
-		self.knop_delen = knoppen.addButton(self, label=_("&Geluid van je computer delen"))
-		self.knop_delen.Bind(wx.EVT_BUTTON, self.bij_delen)
-		self.knop_mic = knoppen.addButton(self, label=_("Microfoon &kiezen..."))
-		self.knop_mic.Bind(wx.EVT_BUTTON, self.bij_mic_kiezen)
+		lb = wx.StaticText(self, label=_("Status"))
+		lb.SetMinSize((0, 0))
+		lb.SetMaxSize((0, 0))
+		self.statusveld = wx.TextCtrl(self, style=wx.TE_READONLY | wx.TE_MULTILINE | wx.BORDER_NONE, size=(420, 64))
+		self.statusveld.SetBackgroundColour(wx.Colour(24, 24, 28))
+		self.statusveld.SetForegroundColour(wx.WHITE)
+		self.statusveld.SetFont(wg.lettertype(11))
+		GROEN, ROOD, BLAUW, GRIJS = wx.Colour(37, 190, 90), wx.Colour(220, 40, 50), wx.Colour(40, 100, 240), wx.Colour(70, 70, 78)
+
+		def knop(label, functie, kleur, symbool, grootte=56):
+			# Rond pictogram; NVDA leest de naam voor
+			return wg.ronde_knop(self, label, functie, kleur, symbool, grootte)
+
+		self.knop_opnemen = knop(_("&Opnemen"), self.bij_opnemen, GROEN, wg.sym_bellen, 64)
+		self.knop_weigeren = knop(_("&Weigeren"), lambda e: self.ophangen(), ROOD, wg.sym_ophangen, 64)
+		self.knop_dempen = knop(_("Microfoon &dempen"), self.bij_dempen, GRIJS, wg.sym_microfoon)
+		self.knop_delen = knop(_("&Geluid van je computer delen"), self.bij_delen, GRIJS, wg.sym_luidspreker)
+		self.knop_scherm = knop(_("&Scherm delen"), self.bij_scherm, BLAUW, wg.sym_scherm)
+		self.knop_mic = knop(_("Microfoon &kiezen..."), self.bij_mic_kiezen, GRIJS, wg.sym_tandwiel, 44)
 		self._mics = []
 		self._apparaat_sleutel = None
 		self._wisselen = False
-		self.knop_ophangen = knoppen.addButton(self, label=_("Op&hangen"))
-		self.knop_ophangen.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
-		helper.addItem(knoppen)
-		hoofd.Add(helper.sizer, border=guiHelper.BORDER_FOR_DIALOGS, flag=wx.ALL)
+		self.knop_ophangen = knop(_("Op&hangen"), lambda e: self.ophangen(), ROOD, wg.sym_ophangen, 64)
+		rij = wx.BoxSizer(wx.HORIZONTAL)
+		for k in (self.knop_opnemen, self.knop_weigeren, self.knop_dempen, self.knop_delen, self.knop_scherm,
+		          self.knop_mic, self.knop_ophangen):
+			rij.Add(k, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 8)
+		hoofd.Add(lb)
+		hoofd.Add(self.statusveld, 0, wx.EXPAND | wx.ALL, 14)
+		hoofd.Add(rij, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 		self.SetSizer(hoofd)
 		self.Bind(wx.EVT_CLOSE, lambda e: self.ophangen())
 		self.SetEscapeId(wx.ID_NONE)
@@ -115,6 +129,10 @@ class GesprekVenster(wx.Dialog):
 				tekst += " " + _("Je deelt het geluid van je computer.")
 			if self.ander_deelt:
 				tekst += " " + _("%s deelt het geluid van de computer.") % self.ander
+			if self.scherm_deler:
+				tekst += " " + _("Je deelt je scherm.")
+			if self.scherm_kijker:
+				tekst += " " + _("%s deelt het scherm.") % self.ander
 			if self.echo_soort:
 				tekst += " " + self.echo_soort
 		else:
@@ -126,9 +144,16 @@ class GesprekVenster(wx.Dialog):
 		self.knop_dempen.Show(self.status == "actief")
 		self.knop_delen.Show(self.status == "actief")
 		self.knop_mic.Show(self.status == "actief" and len(self._mics) > 1)
-		self.knop_delen.SetLabel(_("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"))
+		self.knop_scherm.Show(self.status == "actief")
+		wg = self.wg
+		self._zet_knop(self.knop_delen, _("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"),
+		               wx.Colour(130, 80, 220) if self.deler else wx.Colour(70, 70, 78))
+		self._zet_knop(self.knop_dempen, _("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"),
+		               wx.Colour(220, 40, 50) if self.gedempt else wx.Colour(70, 70, 78),
+		               wg.sym_mic_uit if self.gedempt else wg.sym_microfoon)
+		self._zet_knop(self.knop_scherm, _("Stoppen met &scherm delen") if self.scherm_deler else _("&Scherm delen"),
+		               wx.Colour(20, 60, 160) if self.scherm_deler else wx.Colour(40, 100, 240))
 		self.knop_ophangen.Show(self.status in ("bellen", "belt", "verbinden", "actief"))
-		self.knop_dempen.SetLabel(_("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"))
 		self.Layout()
 		self.GetSizer().Fit(self)
 
@@ -544,6 +569,13 @@ class GesprekVenster(wx.Dialog):
 		elif tekst == "delen_uit" and self.ander_deelt:
 			self.ander_deelt = False
 			ui.message(_("%s deelt het geluid niet meer") % self.ander)
+		elif tekst == "scherm_aan":
+			ui.message(_("%s deelt nu het scherm. Er gaat een venster open waarin je meekijkt.") % self.ander)
+			self._open_kijker()
+		elif tekst == "scherm_uit":
+			if self.scherm_kijker:
+				ui.message(_("%s deelt het scherm niet meer") % self.ander)
+			self._sluit_kijker()
 		elif tekst == "gedempt" and not self.ander_gedempt:
 			self.ander_gedempt = True
 			ui.message(_("%s heeft de microfoon gedempt.") % self.ander)
@@ -555,6 +587,101 @@ class GesprekVenster(wx.Dialog):
 	def _ws_gesloten(self):
 		if not self.klaar and self.status in ("verbinden", "actief"):
 			self.eindig(_("De verbinding met %s is verbroken") % self.ander)
+
+	def _zet_knop(self, knop, label, kleur, symbool=None):
+		"""Naam (voor NVDA) en kleur van een rond pictogram bijwerken, alleen als er iets verandert."""
+		staat = (label, kleur.Get(), symbool)
+		if getattr(knop, "_staat", None) == staat:
+			return
+		knop._staat = staat
+		self.wg.zet_naam(knop, label)
+		knop.SetToolTip(label.replace("&", ""))
+		self.wg.zet_bol(knop, kleur=kleur, symbool=symbool)
+
+	# ---- scherm delen ----
+	def bij_scherm(self, event):
+		ws = self.ws
+		if self.scherm_deler:
+			deler, self.scherm_deler = self.scherm_deler, None
+			threading.Thread(target=deler.stop, daemon=True).start()
+			if ws and ws.open:
+				ws.stuur_tekst("scherm_uit")
+			ui.message(_("Je deelt je scherm niet meer"))
+			self.toon_status()
+			return
+		if not self.gesprek_id or self.status != "actief":
+			return
+		ui.message(_("Scherm delen wordt gestart..."))
+		self.knop_scherm.Disable()
+		gid = self.gesprek_id
+
+		def werk():
+			try:
+				from .scherm import SchermDeler
+				deler = SchermDeler(self.verbinding, gid, bij_fout=self._scherm_fout)
+				deler.start()
+				wx.CallAfter(self._scherm_gestart, deler)
+			except Exception:
+				log.debugWarning("Patron Chat: scherm delen lukt niet", exc_info=True)
+				wx.CallAfter(self._scherm_mislukt)
+
+		threading.Thread(target=werk, daemon=True).start()
+
+	def _scherm_gestart(self, deler):
+		try:
+			self.knop_scherm.Enable()
+		except Exception:
+			pass
+		if self.klaar or self.status != "actief":
+			threading.Thread(target=deler.stop, daemon=True).start()
+			return
+		self.scherm_deler = deler
+		ws = self.ws
+		if ws and ws.open:
+			ws.stuur_tekst("scherm_aan")
+		ui.message(_("Je deelt nu je scherm met %s. Die ziet mee wat er op je scherm staat.") % self.ander)
+		self.toon_status()
+		self.knop_scherm.SetFocus()
+
+	def _scherm_mislukt(self):
+		try:
+			self.knop_scherm.Enable()
+		except Exception:
+			pass
+		ui.message(_("Scherm delen lukt nu niet"))
+
+	def _scherm_fout(self):
+		if self.scherm_deler:
+			self.scherm_deler = None
+			ui.message(_("Scherm delen is gestopt: de verbinding lukt niet"))
+			if not self.klaar:
+				self.toon_status()
+
+	def _open_kijker(self):
+		if self.scherm_kijker or self.klaar or not self.gesprek_id:
+			return
+		try:
+			from .scherm import SchermKijker
+			self.scherm_kijker = SchermKijker(self.verbinding, self.gesprek_id, self.ander)
+			self.scherm_kijker.Bind(wx.EVT_WINDOW_DESTROY, self._kijker_weg)
+			self.scherm_kijker.Show()
+		except Exception:
+			log.debugWarning("Patron Chat: meekijken lukt niet", exc_info=True)
+			self.scherm_kijker = None
+
+	def _kijker_weg(self, event):
+		if event.GetEventObject() is self.scherm_kijker:
+			self.scherm_kijker = None
+		event.Skip()
+
+	def _sluit_kijker(self):
+		k, self.scherm_kijker = self.scherm_kijker, None
+		if k:
+			try:
+				k.stop()
+				k.Destroy()
+			except Exception:
+				pass
 
 	def bij_dempen(self, event):
 		self.gedempt = not self.gedempt
@@ -651,8 +778,9 @@ class GesprekVenster(wx.Dialog):
 
 	def _stop_geluid(self):
 		mic, sp, ws, deler = self.mic, self.speaker, self.ws, self.deler
+		scherm, self.scherm_deler = self.scherm_deler, None
 		self.mic = self.speaker = self.ws = self.deler = None
-		for ding in (mic, sp, deler):
+		for ding in (mic, sp, deler, scherm):
 			if ding:
 				try:
 					ding.stop()
@@ -672,6 +800,7 @@ class GesprekVenster(wx.Dialog):
 		self.status = "klaar"
 		self.timer.Stop()
 		self._koppel_spraak(False)
+		self._sluit_kijker()
 		self.onderdrukker = None
 		threading.Thread(target=self._stop_geluid, daemon=True).start()
 		effect("opgehangen")
