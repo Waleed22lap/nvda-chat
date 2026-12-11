@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "13"
+VERSIE = "14"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -134,6 +134,10 @@ class Database:
                 id TEXT PRIMARY KEY, naam TEXT NOT NULL, eigenaar TEXT NOT NULL, aangemaakt BIGINT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS groepsleden (
                 groep TEXT NOT NULL, naam_klein TEXT NOT NULL, PRIMARY KEY (groep, naam_klein))""",
+            """CREATE TABLE IF NOT EXISTS profielen (
+                naam_klein TEXT PRIMARY KEY, weergave TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '',
+                foto TEXT NOT NULL DEFAULT '', foto_zicht TEXT NOT NULL DEFAULT 'iedereen',
+                info_zicht TEXT NOT NULL DEFAULT 'iedereen', versie BIGINT NOT NULL DEFAULT 0)""",
             """CREATE TABLE IF NOT EXISTS herstel (
                 naam_klein TEXT PRIMARY KEY, code_hash TEXT NOT NULL, verloopt BIGINT NOT NULL,
                 pogingen INTEGER NOT NULL DEFAULT 0)""",
@@ -162,6 +166,7 @@ volgers = {}        # contact -> set(eigenaars) (wie wil weten of deze persoon o
 blokkades = {}      # eigenaar -> set(geblokkeerd)
 groepen = {}        # groep_id -> {"naam", "eigenaar", "leden": set()}
 mijn_groepen = {}   # naam_klein -> set(groep_id)
+profielen = {}      # naam_klein -> {"weergave", "info", "foto", "foto_zicht", "info_zicht", "versie"}
 
 online = {}         # naam_klein -> laatst gezien (tijd): de add-on draait en is verbonden
 niet_storen = set()  # mensen die "niet storen" aan hebben (naam_klein)
@@ -187,6 +192,13 @@ def laad_alles():
         blokkades.setdefault(e, set()).add(g)
     for gid, nm, eig in db.uitvoeren("SELECT id, naam, eigenaar FROM groepen", haal="alle"):
         groepen[gid] = {"naam": nm, "eigenaar": eig, "leden": set()}
+    try:
+        for nk, wg, info, foto, fz, iz, v in db.uitvoeren(
+                "SELECT naam_klein, weergave, info, foto, foto_zicht, info_zicht, versie FROM profielen", haal="alle"):
+            profielen[nk] = {"weergave": wg or "", "info": info or "", "foto": foto or "",
+                             "foto_zicht": fz or "iedereen", "info_zicht": iz or "iedereen", "versie": v or 0}
+    except Exception as e:
+        print("profielen laden mislukt:", e)
     for gid, nk in db.uitvoeren("SELECT groep, naam_klein FROM groepsleden", haal="alle"):
         if gid in groepen:
             groepen[gid]["leden"].add(nk)
@@ -579,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def lees_json(self):
         lengte = int(self.headers.get("Content-Length") or 0)
-        if lengte <= 0 or lengte > 100000:
+        if lengte <= 0 or lengte > 400000:
             return {}
         try:
             d = json.loads(self.rfile.read(lengte).decode("utf-8"))
@@ -661,6 +673,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.stuur_json(200, self.overzicht(nk))
                 if url.path == "/apparaten":
                     return self.stuur_json(200, {"naam": namen.get(nk, nk), "items": self.apparaten(nk)})
+                if url.path == "/profiel":
+                    wie = (params.get("wie") or "").lower() or nk
+                    return self.stuur_json(200, self.profiel_voor(nk, wie, met_foto=params.get("foto") != "0"))
+                if url.path == "/profielen":
+                    # Alleen de versies (om te zien welke foto's nieuw zijn)
+                    wie = [w.lower() for w in (params.get("wie") or "").split(",") if w][:200]
+                    return self.stuur_json(200, {"profielen": {
+                        namen[w]: {"versie": profielen.get(w, {}).get("versie", 0),
+                                   "foto": bool(profielen.get(w, {}).get("foto")) and self.mag_zien(nk, w, "foto_zicht")}
+                        for w in wie if w in namen}})
             raise Fout(404, "Onbekend adres")
         except Fout as f:
             self.stuur_json(f.status, f.json())
@@ -714,6 +736,78 @@ class Handler(BaseHTTPRequestHandler):
             "email": self.mijn_email(nk),
             "mail_mogelijk": mail_mogelijk(),
         }
+
+    def mag_zien(self, kijker, eigenaar, veld):
+        """Mag 'kijker' de foto of info van 'eigenaar' zien? (iedereen, mijn contacten of niemand)"""
+        if kijker == eigenaar:
+            return True
+        if geblokkeerd(eigenaar, kijker):
+            return False
+        zicht = profielen.get(eigenaar, {}).get(veld, "iedereen")
+        if zicht == "niemand":
+            return False
+        if zicht == "contacten":
+            return kijker in contacten.get(eigenaar, {})
+        return True
+
+    def profiel_voor(self, kijker, wie, met_foto=True):
+        if wie not in namen:
+            raise Fout(404, "Deze persoon bestaat niet")
+        p = profielen.get(wie, {})
+        uit = {
+            "naam": namen[wie], "weergave": p.get("weergave", ""), "versie": p.get("versie", 0),
+            "online": is_online(wie) and not geblokkeerd(wie, kijker), "niet_storen": wie in niet_storen,
+            "info": p.get("info", "") if self.mag_zien(kijker, wie, "info_zicht") else "",
+            "foto": (p.get("foto", "") if met_foto else bool(p.get("foto"))) if self.mag_zien(kijker, wie, "foto_zicht") else "",
+        }
+        if kijker == wie:
+            uit["foto_zicht"] = p.get("foto_zicht", "iedereen")
+            uit["info_zicht"] = p.get("info_zicht", "iedereen")
+        return uit
+
+    def zet_profiel(self, nk, data):
+        p = dict(profielen.get(nk) or {"weergave": "", "info": "", "foto": "", "foto_zicht": "iedereen",
+                                       "info_zicht": "iedereen", "versie": 0})
+        if "weergave" in data:
+            w = " ".join(str(data.get("weergave") or "").split())[:40]
+            if w and is_beschermde_naam(w) and not is_beschermde_naam(namen[nk]):
+                raise Fout(400, "Deze naam is niet toegestaan")
+            p["weergave"] = w
+        if "info" in data:
+            p["info"] = str(data.get("info") or "").strip()[:300]
+        if "foto" in data:
+            foto = str(data.get("foto") or "")
+            if foto:
+                try:
+                    ruw = base64.b64decode(foto, validate=True)
+                except Exception:
+                    raise Fout(400, "Deze foto lukt niet")
+                if len(ruw) > 250000 or not (ruw[:3] == b"\xff\xd8\xff" or ruw[:8] == b"\x89PNG\r\n\x1a\n"):
+                    raise Fout(400, "Deze foto lukt niet")
+            p["foto"] = foto
+        for veld in ("foto_zicht", "info_zicht"):
+            if veld in data and data[veld] in ("iedereen", "contacten", "niemand"):
+                p[veld] = data[veld]
+        p["versie"] = int(p.get("versie") or 0) + 1
+        profielen[nk] = p
+        if db.pg:
+            db.uitvoeren(
+                "INSERT INTO profielen (naam_klein, weergave, info, foto, foto_zicht, info_zicht, versie) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (naam_klein) DO UPDATE SET weergave = EXCLUDED.weergave, info = EXCLUDED.info, foto = EXCLUDED.foto, "
+                "foto_zicht = EXCLUDED.foto_zicht, info_zicht = EXCLUDED.info_zicht, versie = EXCLUDED.versie",
+                (nk, p["weergave"], p["info"], p["foto"], p["foto_zicht"], p["info_zicht"], p["versie"]))
+        else:
+            db.uitvoeren(
+                "INSERT OR REPLACE INTO profielen (naam_klein, weergave, info, foto, foto_zicht, info_zicht, versie) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (nk, p["weergave"], p["info"], p["foto"], p["foto_zicht"], p["info_zicht"], p["versie"]))
+        # Wie deze persoon volgt of met hem in een groep zit, hoort dat het profiel nieuw is
+        doelen = set(volgers.get(nk, ())) | set(contacten.get(nk, {}))
+        for g in mijn_groepen.get(nk, ()):
+            doelen |= set(groepen.get(g, {}).get("leden", ()))
+        doelen.discard(nk)
+        for d in doelen:
+            stuur_gebeurtenis(d, {"soort": "profiel", "naam": namen[nk], "versie": p["versie"]})
+        return self.stuur_json(200, self.profiel_voor(nk, nk))
 
     def mijn_email(self, nk):
         try:
@@ -956,6 +1050,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.versturen(nk, data)
                 if pad == "/wachtwoord":
                     return self.wachtwoord(nk, data)
+                if pad == "/profiel":
+                    return self.zet_profiel(nk, data)
                 if pad == "/email":
                     return self.zet_email(nk, data)
                 if pad == "/bewerken":
