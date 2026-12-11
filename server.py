@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "14"
+VERSIE = "15"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -658,6 +658,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.poll(params)
             if url.path.startswith("/bestand/"):
                 return self.geef_bestand(url.path[len("/bestand/"):], params.get("token"))
+            if url.path == "/scherm":
+                return self.geef_scherm(params)
             with lock:
                 nk = self.ik(params.get("token"))
                 if url.path == "/gebruikers":
@@ -1018,6 +1020,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/bestand":
                 return self.ontvang_bestand(url)
+            if url.path == "/scherm":
+                return self.ontvang_scherm(url)
             data = self.lees_json()
             pad = url.path
             if pad in ("/registreren", "/inloggen"):
@@ -1501,6 +1505,61 @@ class Handler(BaseHTTPRequestHandler):
             wat = "beeindigd"
         beeindig_gesprek(gid, door=nk, gebeurtenis=wat)
         self.stuur_json(200, {"ok": True})
+
+    # ---- scherm delen tijdens een gesprek: het laatste beeld (jpg) wordt doorgegeven aan de ander ----
+    def _scherm_gesprek(self, nk, gid):
+        g = gesprekken.get(gid or "")
+        if not g or nk not in (g["beller"], g["gebelde"]) or g["status"] == "klaar":
+            raise Fout(404, "Dit gesprek bestaat niet meer")
+        return g
+
+    def ontvang_scherm(self, url):
+        params = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            lengte = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            lengte = 0
+        if lengte > 2000000:
+            raise Fout(413, "Beeld is te groot")
+        data = self.rfile.read(lengte) if lengte > 0 else b""
+        if data and data[:3] != b"\xff\xd8\xff":
+            raise Fout(400, "Ongeldig beeld")
+        with lock:
+            nk = self.ik(params.get("token"))
+            g = self._scherm_gesprek(nk, params.get("gesprek"))
+            scherm = g.setdefault("scherm", {})
+            if data:
+                nr = scherm.get(nk, {}).get("nr", 0) + 1
+                scherm[nk] = {"data": data, "nr": nr, "tijd": nu()}
+            else:
+                scherm.pop(nk, None)
+                nr = 0
+        return self.stuur_json(200, {"ok": True, "nr": nr})
+
+    def geef_scherm(self, params):
+        try:
+            na = int(params.get("na") or 0)
+        except ValueError:
+            na = 0
+        with lock:
+            nk = self.ik(params.get("token"))
+            g = self._scherm_gesprek(nk, params.get("gesprek"))
+            ander = g["gebelde"] if nk == g["beller"] else g["beller"]
+            beeld = (g.get("scherm") or {}).get(ander)
+        if not beeld or beeld["nr"] <= na:
+            self.send_response(204)
+            self.send_header("X-Delen", "1" if beeld else "0")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(beeld["data"])))
+        self.send_header("X-Nr", str(beeld["nr"]))
+        self.send_header("X-Delen", "1")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(beeld["data"])
 
     def ontvang_bestand(self, url):
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
