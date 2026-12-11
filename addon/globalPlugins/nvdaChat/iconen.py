@@ -200,8 +200,11 @@ class GolvendeAchtergrond:
 	opnieuw getekend als er iets verandert (of rustig eens per seconde), zodat NVDA snel blijft.
 	"""
 
-	def __init__(self, venster, ms=100, mee=()):
+	def __init__(self, venster, ms=50, mee=(), rand=16, thema="rood", led=None):
 		self.venster = venster
+		self.rand = rand
+		self.thema = thema  # "rood", "blauw" of None (zwart)
+		self.led = led
 		self.mee = list(mee)
 		self.aan = True
 		self.tik = 0
@@ -245,13 +248,17 @@ class GolvendeAchtergrond:
 		if not v or not v.IsShownOnScreen() or v.IsIconized() or not v.IsActive():
 			return  # niet tekenen als je het venster niet gebruikt: scheelt NVDA werk
 		self.tik += 1
-		v.RefreshRect(self._rand_rect(), False) if hasattr(self, "_rand_rect") else v.Refresh(False)
+		# Alleen de rand (rode golven en het blauwe ledlicht) vaak opnieuw tekenen
+		w_, h_ = v.GetClientSize()
+		r = self.rand
+		for rect in ((0, 0, w_, r), (0, h_ - r, w_, r), (0, 0, r, h_), (w_ - r, 0, r, h_)):
+			v.RefreshRect(wx.Rect(*rect), False)
 		for w in self.mee:
 			if not w.IsShownOnScreen():
 				continue
 			bron = getattr(w, "bron", None)
 			hand = (bron.GetCount(), bron.GetSelection(), wx.Window.FindFocus() is bron) if bron else None
-			if hand != self._handtekening.get(id(w)) or self.tik % 10 == 0:
+			if hand != self._handtekening.get(id(w)) or (self.tik % 4 == 0 and self.thema != "zwart"):
 				self._handtekening[id(w)] = hand
 				w.Refresh(False)
 
@@ -263,15 +270,27 @@ class GolvendeAchtergrond:
 	def _teken(self, event):
 		dc = wx.AutoBufferedPaintDC(self.venster)
 		if not self.aan:
-			dc.SetBackground(wx.Brush(wx.Colour(20, 20, 28)))
+			dc.SetBackground(wx.Brush(wx.Colour(38, 6, 12)))
 			dc.Clear()
 			return
 		try:
-			from .weergave import teken_golf
+			from .weergave import teken_golf, teken_led, teken_led_roodblauw
 			w, h = self.venster.GetClientSize()
 			gc = wx.GraphicsContext.Create(dc)
 			if gc and w > 0 and h > 0:
-				teken_golf(gc, w, h, donker=120)  # wat donkerder: chiquer en niet zo geel
+				if self.thema:
+					teken_golf(gc, w, h, donker=0 if self.thema == "zwart" else 40, thema=self.thema)  # kleur die golft
+				else:
+					gc.SetPen(wx.TRANSPARENT_PEN)
+					gc.SetBrush(wx.Brush(wx.BLACK))
+					gc.DrawRectangle(0, 0, w, h)
+				try:
+					if self.led == "roodblauw":
+						teken_led_roodblauw(gc, w, h, rand=self.rand / 2)  # rood en blauw rondom, heen en terug
+					else:
+						teken_led(gc, w, h, rand=self.rand / 2, kleur=self.led)  # licht dat rond het scherm draait
+				except Exception:
+					pass
 		except Exception:
 			try:
 				from logHandler import log

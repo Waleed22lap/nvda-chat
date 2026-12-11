@@ -194,6 +194,15 @@ class Verbinding:
 	def overzicht(self):
 		return self._verzoek("/mij", {})
 
+	def profiel(self, wie="", foto=True):
+		return self._get("/profiel?wie=%s%s" % (quote(wie), "" if foto else "&foto=0"))
+
+	def profielen(self, wie):
+		return self._get("/profielen?wie=" + quote(",".join(wie))).get("profielen", {})
+
+	def zet_profiel(self, **data):
+		return self._verzoek("/profiel", data)
+
 	def zoek(self, q):
 		return self._get("/zoek?q=" + quote(q)).get("gebruikers", [])
 

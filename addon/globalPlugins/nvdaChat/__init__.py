@@ -46,6 +46,7 @@ config.conf.spec["nvdaChat"] = {
 	"vastgemaakt": "string_list(default=list())",
 	"gedempteGroepen": "string_list(default=list())",
 	"gedempteChats": "string_list(default=list())",
+	"bijnamen": "string_list(default=list())",
 	"snelheid": "string(default='1.0')",
 	"microfoon": "string(default='')",
 	"luidspreker": "string(default='')",
@@ -266,40 +267,37 @@ class ChatVenster(wx.Dialog):
 			return k
 
 		self.weergaven = [
-			("chats", _("Chats")), ("favorieten", _("Favorieten")), ("contacten", _("Contacten")),
-			("groepen", _("Groepen")), ("oproepen", _("Oproepen")), ("geblokkeerd", _("Geblokkeerd")),
+			("chats", _("Alle")), ("ongelezen", _("Ongelezen")), ("favorieten", _("Favorieten")),
+			("groepen", _("Groepen")), ("oproepen", _("Oproepen")), ("instellingen", _("Instellingen")),
+			("contacten", _("Contacten")), ("geblokkeerd", _("Geblokkeerd")),
 			("telefoon", _("Mijn telefoon (bestanden delen)")),
 		]
 		self.weergave = "chats"
 		self.pagina = "home"
 
 		# ================= HOOFDSCHERM (in de volgorde van de Tab-toets) =================
+		self.titel_home = wx.StaticText(kaart, label=_("Chats"))
+		self.titel_home.SetFont(wg.lettertype(24, vet=True))
+		self.titel_home.SetForegroundColour(wx.WHITE)
 		lb_zoek = label(_("&Zoek chat of persoon"))
-		self.zoek = wx.TextCtrl(kaart, style=wx.TE_PROCESS_ENTER | wx.BORDER_SIMPLE)
+		self.zoek = wx.TextCtrl(kaart, style=wx.TE_PROCESS_ENTER | wx.BORDER_NONE)
 		self.zoek.SetHint("  " + _("Zoeken..."))
 		wg.donker_veld(self.zoek)
+		self.zoek.SetFont(wg.lettertype(12))
 		self.zoek.Bind(wx.EVT_TEXT, lambda e: self.vul_chats(meld=True))
 		self.zoek.Bind(wx.EVT_TEXT_ENTER, lambda e: self.chatlijst.SetFocus())
+		# Filterknopjes zoals in WhatsApp
+		self.filters = {}
+		for sleutel_f, tekst_f in (("chats", _("Alle")), ("ongelezen", _("Ongelezen")),
+		                           ("favorieten", _("Favorieten")), ("groepen", _("Groepen"))):
+			k = wg.tab_knop(kaart, tekst_f, lambda e, f=sleutel_f: self.kies_weergave(f))
+			k._basis = tekst_f
+			self.filters[sleutel_f] = k
 		lb_chats = label(_("&Chats"))
 		self.chatlijst = klein(wx.ListBox(kaart, choices=[]))
 		self.chatlijst.Bind(wx.EVT_LISTBOX, self.bij_chat_gekozen)
 		self.chatlijst.Bind(wx.EVT_CONTEXT_MENU, self.bij_chatmenu)
 		self.chatlijst.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.open_chat())
-		self.tab_chats = wg.tab_knop(kaart, _("Chats"), lambda e: self.kies_weergave("chats"))
-		self.tab_oproepen = wg.tab_knop(kaart, _("Oproepen"), lambda e: self.kies_weergave("oproepen"))
-		lb_menu = label(_("&Menu"))
-		self.menu = wx.Choice(kaart, choices=[t for _k, t in self.weergaven])
-		self.menu.SetSelection(0)
-		self.menu.Bind(wx.EVT_CHOICE, self.bij_menu)
-		k_nieuw = bol(_("Nieuwe c&hat..."), self.bij_nieuwe_chat, wg.GOUD, wg.sym_plus)
-		k_groep = bol(_("Nieuwe &groep..."), self.bij_nieuwe_groep, wg.GOUD, wg.sym_groep)
-		self.knop_niet_storen = bol(_("Niet stor&en aanzetten"), lambda e: self.plugin.zet_niet_storen(not conf()["nietStoren"]),
-		                            wx.Colour(80, 70, 160), wg.sym_maan)
-		k_sluiten = wg.ronde_knop(kaart, _("&Sluiten"), lambda e: self.Close(), wx.Colour(70, 70, 85), wg.sym_kruis, 32)
-		k_sluiten.SetId(wx.ID_CLOSE)
-		self.titel_home = wx.StaticText(kaart, label="Patron Chat")
-		self.titel_home.SetFont(wg.lettertype(17, vet=True))
-		self.titel_home.SetForegroundColour(wg.GOUD)
 		try:
 			self.chatweergave = wg.ChatLijstWeergave(
 				kaart, self.chatlijst, items=lambda: self._chat_items,
@@ -307,6 +305,28 @@ class ChatVenster(wx.Dialog):
 		except Exception:
 			log.error("Patron Chat: getekende chatlijst lukt niet", exc_info=True)
 			self.chatweergave = None
+		# De naam van de app in glimmend zilver
+		try:
+			self.merk = wx.StaticBitmap(kaart, bitmap=wg.bitmap_zilver("Patron Chat", 15, wg.KAART))
+		except Exception:
+			self.merk = wx.StaticText(kaart, label="Patron Chat")
+		# Balk onderaan
+		self.balk = wg.maak_balk(kaart)
+		self.nav = {
+			"chats": wg.nav_knop(self.balk, _("Chats"), wg.sym_chats, lambda e: self.kies_weergave("chats")),
+			"oproepen": wg.nav_knop(self.balk, _("Oproepen"), wg.sym_telefoon, lambda e: self.kies_weergave("oproepen")),
+			"instellingen": wg.nav_knop(self.balk, _("Instellingen"), wg.sym_tandwiel, lambda e: self.kies_weergave("instellingen")),
+		}
+		balk_s = wx.BoxSizer(wx.HORIZONTAL)
+		for k in self.nav.values():
+			balk_s.Add(k, 1, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 4)
+		self.balk.SetSizer(balk_s)
+		# Rechtsboven
+		k_groep = bol(_("Nieuwe &groep..."), self.bij_nieuwe_groep, wx.Colour(70, 70, 80), wg.sym_groep, 40)
+		k_nieuw = wg.ronde_knop(kaart, _("Nieuwe c&hat..."), self.bij_nieuwe_chat, wx.Colour(245, 245, 245), wg.sym_plus, 44,
+		                        symbool_kleur=wx.Colour(20, 20, 20))
+		k_sluiten = wg.ronde_knop(kaart, _("&Sluiten"), lambda e: self.Close(), wx.Colour(70, 70, 80), wg.sym_kruis, 32)
+		k_sluiten.SetId(wx.ID_CLOSE)
 
 		# ================= CHATSCHERM =================
 		lb_berichten = label(_("&Berichten"))
@@ -324,8 +344,8 @@ class ChatVenster(wx.Dialog):
 		self.invoer.SetFont(wg.lettertype(11))
 		self.invoer.Bind(wx.EVT_TEXT, self.bij_typen)
 		# Zoals bij WhatsApp: zolang je niets typt een gouden balletje met microfoon, zodra je typt het verstuur-balletje.
-		self.knop_versturen = bol(_("&Versturen"), self.bij_versturen, wg.GOUD, wg.sym_versturen, 44)
-		self.knop_opnemen = bol(_("Spraakbericht op&nemen"), self.bij_opnemen, wg.GOUD, wg.sym_microfoon, 44)
+		self.knop_versturen = bol(_("&Versturen"), self.bij_versturen, wg.BLAUW_KNOP, wg.sym_versturen, 44)
+		self.knop_opnemen = bol(_("Spraakbericht op&nemen"), self.bij_opnemen, wg.BLAUW_KNOP, wg.sym_microfoon, 44)
 		k_bestand = bol(_("Bestand &kiezen..."), self.bij_bestand_versturen, wx.Colour(60, 60, 78), wg.sym_paperclip, 40)
 		# Naam bovenaan: druk erop voor de chat-opties (blokkeren, vastmaken, zoeken...)
 		self.naam_knop = wx.Button(kaart, label=_("Kies een chat"), style=wx.BORDER_NONE | wx.BU_LEFT)
@@ -336,7 +356,7 @@ class ChatVenster(wx.Dialog):
 		self.naam_knop.Bind(wx.EVT_BUTTON, self.bij_naam)
 		self.status_tekst = wx.StaticText(kaart, label="")
 		self.status_tekst.SetFont(wg.lettertype(9.5))
-		self.status_tekst.SetForegroundColour(wg.GRIJS)
+		self.status_tekst.SetForegroundColour(wx.Colour(235, 235, 235))
 		k_bellen = bol(_("Be&llen"), self.bij_bellen, wg.GROEN, wg.sym_bellen, 40)
 		self.knop_chat_stil = bol(_("Niet storen voor deze chat aanzetten"), lambda e: self.wissel_chat_stil(),
 		                          wx.Colour(80, 70, 160), wg.sym_maan, 36)
@@ -363,22 +383,19 @@ class ChatVenster(wx.Dialog):
 		R = 10
 		links = wx.BoxSizer(wx.VERTICAL)
 		boven = wx.BoxSizer(wx.HORIZONTAL)
-		boven.Add(self.knop_niet_storen, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, R)
-		boven.Add(self.titel_home, 0, wx.ALIGN_CENTER_VERTICAL)
+		boven.Add(self.merk, 0, wx.ALIGN_CENTER_VERTICAL)
 		boven.AddStretchSpacer()
-		for k in (k_nieuw, k_groep):
-			boven.Add(k, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
-		boven.Add(k_sluiten, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 12)
-		links.Add(boven, 0, wx.EXPAND | wx.ALL, R)
-		tabs = wx.BoxSizer(wx.HORIZONTAL)
-		tabs.Add(self.tab_chats, 0, wx.RIGHT, 6)
-		tabs.Add(self.tab_oproepen, 0)
-		tabs.AddStretchSpacer()
-		tabs.Add(lb_menu, 0)
-		tabs.Add(self.menu, 0, wx.ALIGN_CENTER_VERTICAL)
-		links.Add(tabs, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, R)
+		boven.Add(k_groep, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+		boven.Add(k_nieuw, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+		boven.Add(k_sluiten, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 10)
+		links.Add(boven, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, R)
+		links.Add(self.titel_home, 0, wx.LEFT | wx.BOTTOM, R + 4)
 		links.Add(lb_zoek, 0)
-		links.Add(self.zoek, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, R)
+		self.zoek_rij = links.Add(self.zoek, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, R)
+		self.filter_sizer = wx.BoxSizer(wx.HORIZONTAL)
+		for k in self.filters.values():
+			self.filter_sizer.Add(k, 0, wx.RIGHT, 6)
+		links.Add(self.filter_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, R)
 		verborgen = wx.BoxSizer(wx.HORIZONTAL)
 		verborgen.Add(lb_chats)
 		if self.chatweergave:
@@ -387,6 +404,7 @@ class ChatVenster(wx.Dialog):
 		else:
 			links.Add(self.chatlijst, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 4)
 		links.Add(verborgen)
+		links.Add(self.balk, 0, wx.EXPAND | wx.ALL, R)
 
 		rechts = wx.BoxSizer(wx.VERTICAL)
 		koprij = wx.BoxSizer(wx.HORIZONTAL)
@@ -419,12 +437,14 @@ class ChatVenster(wx.Dialog):
 		self.links_sizer, self.rechts_sizer = links, rechts
 
 		hoofd = wx.BoxSizer(wx.VERTICAL)
-		hoofd.Add(kaart, 1, wx.EXPAND | wx.ALL, 14)
+		hoofd.Add(kaart, 1, wx.EXPAND | wx.ALL, 16)
 		self.SetSizer(hoofd)
 		self.SetMinSize((560, 520))
 		self.SetSize(self.FromDIP(wx.Size(620, 760)))
 		# De gekleurde, bewegende achtergrond: rond de kaart, en zacht achter de chats en de ballonnen.
-		self._achtergrond = iconen.GolvendeAchtergrond(self, mee=[w for w in (self.chatweergave, self.berichtweergave) if w])
+		# Zwart zoals WhatsApp, met rondom een ledlicht in rood en blauw dat heen en terug golft
+		self._achtergrond = iconen.GolvendeAchtergrond(self, mee=[w for w in (self.chatweergave, self.berichtweergave) if w],
+		                                               thema="zwart", led="roodblauw")
 		self.SetEscapeId(wx.ID_CLOSE)
 		# Enter in een lijst komt in een dialoogvenster niet bij de lijst aan; daarom hier opvangen.
 		self.Bind(wx.EVT_CHAR_HOOK, self.bij_toets)
@@ -466,7 +486,12 @@ class ChatVenster(wx.Dialog):
 			} for o in reversed(p.oproepen) if o.get("naam")]
 		else:
 			items = p.chat_overzicht()
-			if self.weergave == "favorieten":
+			self.werk_tellers_bij(items)
+			if self.weergave == "ongelezen":
+				items = [i for i in items if i.get("ongelezen")]
+			elif self.weergave == "instellingen":
+				items = []
+			elif self.weergave == "favorieten":
 				items = [i for i in items if p.contacten.get(i["sleutel"])]
 			elif self.weergave == "contacten":
 				items = [i for i in items if i["sleutel"] in p.contacten]
@@ -502,31 +527,66 @@ class ChatVenster(wx.Dialog):
 				ui.message(_("Niets gevonden. Kies Nieuwe chat of contact om iemand te zoeken."))
 
 	def bij_menu(self, event):
-		sel = self.menu.GetSelection()
-		if not 0 <= sel < len(self.weergaven):
+		self.kies_weergave(self.weergave)
+
+	def zet_weergave(self, sleutel, meld=True):
+		if sleutel not in dict(self.weergaven):
 			return
-		self.weergave = self.weergaven[sel][0]
+		self.weergave = sleutel
 		self.werk_tabs_bij()
 		self.vul_chats()
 		if self.sleutels:
 			self.chatlijst.SetSelection(0)
 			self.kies_chat(self.sleutels[0])
-		if self.weergave == "telefoon":
+		if sleutel == "instellingen":
+			if meld:
+				wx.CallLater(300, ui.message, _("Instellingen"))
+			return
+		if sleutel == "telefoon":
 			self.plugin.telefoonlink_kopieren(uitleg=True)
+			return
+		if not meld:
 			return
 		n = len(self.sleutels)
 		leeg = {
 			"chats": _("Nog geen chats"), "favorieten": _("Je hebt nog geen favorieten. Markeer iemand als favoriet via Chat-opties."),
 			"contacten": _("Je hebt nog geen contacten"), "groepen": _("Je zit nog niet in een groep"),
 			"oproepen": _("Nog geen oproepen"), "geblokkeerd": _("Je hebt niemand geblokkeerd"),
+			"ongelezen": _("Geen ongelezen berichten"),
 		}
-		wx.CallLater(400, ui.message, (_("%d in de lijst") % n) if n else leeg[self.weergave])
+		wx.CallLater(400, ui.message, (_("%d in de lijst") % n) if n else leeg.get(sleutel, ""))
+
+	def werk_tellers_bij(self, items):
+		"""Aantal ongelezen op het filterknopje en op Chats in de balk onderaan."""
+		ongelezen_chats = sum(1 for i in items if i.get("ongelezen"))
+		totaal = sum(i.get("ongelezen") or 0 for i in items)
+		k = self.filters.get("ongelezen")
+		if k is not None:
+			tekst = k._basis + (" %d" % ongelezen_chats if ongelezen_chats else "")
+			if k._tab != tekst:
+				k._tab = tekst
+				self.wg.zet_tab(k, self.weergave == "ongelezen")
+				self.herschik()
+		self._totaal_ongelezen = totaal
+		try:
+			self.wg.zet_nav(self.nav["chats"], self.weergave in ("chats", "ongelezen", "favorieten", "groepen"), totaal)
+		except Exception:
+			pass
+
+	def open_instellingen(self):
+		try:
+			gui.mainFrame.popupSettingsDialog(NVDASettingsDialog, ChatInstellingen)
+		except Exception:
+			log.error("Patron Chat: instellingen openen lukt niet", exc_info=True)
 
 	def werk_niet_storen_bij(self):
 		aan = conf()["nietStoren"]
-		self.wg.zet_naam(self.knop_niet_storen, _("Niet stor&en uitzetten") if aan else _("Niet stor&en aanzetten"))
-		self.knop_niet_storen.SetToolTip(self.wg.naam_van(self.knop_niet_storen).replace("&", ""))
-		self.wg.zet_bol(self.knop_niet_storen, kleur=wx.Colour(130, 110, 240) if aan else wx.Colour(60, 60, 78))
+		iv = getattr(self, "instellingen_venster", None)
+		if iv:
+			try:
+				iv.werk_bij()
+			except Exception:
+				pass
 		self.SetTitle(_("Patron Chat (niet storen)") if aan else _("Patron Chat"))
 
 	def bij_chat_gekozen(self, event):
@@ -552,6 +612,12 @@ class ChatVenster(wx.Dialog):
 			return
 		if toets == wx.WXK_ESCAPE and self.pagina == "chat":
 			self.toon_hoofdscherm()
+			return
+		if toets == wx.WXK_ESCAPE and self.weergave in ("contacten", "geblokkeerd", "telefoon"):
+			self.kies_weergave("instellingen")
+			return
+		if toets == wx.WXK_ESCAPE and self.weergave != "chats":
+			self.kies_weergave("chats")
 			return
 		if ctrl and toets == ord("F"):
 			self.bij_zoeken()
@@ -599,18 +665,63 @@ class ChatVenster(wx.Dialog):
 		self.Layout()
 
 	def kies_weergave(self, sleutel):
-		"""Tabje bovenaan (Chats of Oproepen)."""
-		for i, (k, _t) in enumerate(self.weergaven):
-			if k == sleutel:
-				self.menu.SetSelection(i)
-				self.bij_menu(None)
-				break
+		"""Filterknopje of knop in de balk onderaan."""
+		if sleutel == "instellingen":
+			self.open_instellingen_blad()
+			return
+		self.zet_weergave(sleutel)
 		self.chatlijst.SetFocus()
 
+	def open_instellingen_blad(self):
+		"""Instellingen en privacy: een eigen blad (blauw met golfjes, rood licht rondom)."""
+		if getattr(self, "instellingen_venster", None):
+			return
+		dlg = None
+		try:
+			dlg = InstellingenVenster(self, self.plugin)
+			self.instellingen_venster = dlg
+			dlg.ShowModal()
+			gekozen = dlg.gekozen
+		except Exception:
+			log.error("Patron Chat: instellingen-blad lukt niet", exc_info=True)
+			gekozen = None
+		finally:
+			self.instellingen_venster = None
+			if dlg:
+				try:
+					dlg.stop()
+					dlg.Destroy()
+				except Exception:
+					pass
+		if gekozen == "meer":
+			wx.CallAfter(self.open_instellingen)
+		elif gekozen:
+			self.zet_weergave(gekozen)
+			self.chatlijst.SetFocus()
+
 	def werk_tabs_bij(self):
-		self.wg.zet_tab(self.tab_chats, self.weergave == "chats")
-		self.wg.zet_tab(self.tab_oproepen, self.weergave == "oproepen")
+		w = self.weergave
+		for sleutel, k in self.filters.items():
+			self.wg.zet_tab(k, w == sleutel)
+		chats_actief = w in ("chats", "ongelezen", "favorieten", "groepen")
+		self.wg.zet_nav(self.nav["chats"], chats_actief, getattr(self, "_totaal_ongelezen", 0))
+		self.wg.zet_nav(self.nav["oproepen"], w == "oproepen")
+		self.wg.zet_nav(self.nav["instellingen"], w in ("instellingen", "contacten", "geblokkeerd", "telefoon"))
+		titel = _("Chats") if chats_actief else dict(self.weergaven).get(w, "")
+		if self.titel_home.GetLabel() != titel:
+			self.titel_home.SetLabel(titel)
+		if self.pagina == "home":
+			self.werk_home_bij()
 		self.herschik()
+
+	def werk_home_bij(self):
+		"""Wat er op het hoofdscherm te zien is hangt af van het tabblad."""
+		instellingen = self.weergave == "instellingen"
+		chats_actief = self.weergave in ("chats", "ongelezen", "favorieten", "groepen")
+		self.zoek.Show(not instellingen)
+		self.filter_sizer.ShowItems(chats_actief)
+		(self.chatweergave or self.chatlijst).Show(not instellingen)
+		self.chatlijst.Show(not instellingen)
 
 	def chat_status(self, sleutel):
 		"""Korte status onder de naam: online, offline, niet storen, groep..."""
@@ -639,7 +750,7 @@ class ChatVenster(wx.Dialog):
 			self.naam_knop.SetLabel(_("Kies een chat"))
 			self.status_tekst.SetLabel("")
 			return
-		naam = self.plugin.weergavenaam(sleutel)
+		naam = self.plugin.toonnaam(sleutel)
 		status = self.chat_status(sleutel)
 		if self.naam_knop.GetLabel() != naam.replace("&", "&&"):
 			self.naam_knop.SetLabel(naam.replace("&", "&&"))
@@ -675,6 +786,7 @@ class ChatVenster(wx.Dialog):
 		try:
 			self.rechts_sizer.ShowItems(False)
 			self.links_sizer.ShowItems(True)
+			self.werk_home_bij()
 			self.herschik()
 		finally:
 			self.Thaw()
@@ -855,8 +967,7 @@ class ChatVenster(wx.Dialog):
 
 	def ga_naar_bericht(self, sleutel, b):
 		if self.weergave != "chats":
-			self.menu.SetSelection(0)
-			self.bij_menu(None)
+			self.zet_weergave("chats", meld=False)
 		self.zoek.ChangeValue("")
 		self.vul_chats()
 		if sleutel in self.sleutels:
@@ -933,9 +1044,18 @@ class ChatVenster(wx.Dialog):
 		"""Druk op de naam bovenaan: venster met alles over deze chat."""
 		if not self.huidige:
 			return
-		dlg = ChatInfoVenster(self, self.plugin.weergavenaam(self.huidige), self.chat_acties(self.huidige))
+		try:
+			dlg = ProfielVenster(self, self.plugin, self.huidige, self.chat_acties(self.huidige), self.chat_status(self.huidige))
+		except Exception:
+			log.error("Patron Chat: profielblad lukt niet", exc_info=True)
+			dlg = ChatInfoVenster(self, self.plugin.weergavenaam(self.huidige), self.chat_acties(self.huidige))
 		dlg.ShowModal()
 		gekozen = dlg.gekozen
+		try:
+			if hasattr(dlg, "stop"):
+				dlg.stop()
+		except Exception:
+			pass
 		dlg.Destroy()
 		if gekozen:
 			wx.CallAfter(gekozen)
@@ -1941,6 +2061,578 @@ class KlassiekVenster(wx.Dialog):
 			wx.CallLater(300, gesprek.toon, True)
 
 
+ZICHT = ("iedereen", "contacten", "niemand")
+
+
+def zicht_tekst(z):
+	return {"iedereen": _("Iedereen"), "contacten": _("Mijn contacten"), "niemand": _("Niemand")}.get(z, _("Iedereen"))
+
+
+def vraag_tekst(parent, vraag, titel, waarde=""):
+	"""Tekst vragen. Geeft None als je op Annuleren drukt."""
+	dlg = wx.TextEntryDialog(parent, vraag, titel, waarde)
+	try:
+		if dlg.ShowModal() != wx.ID_OK:
+			return None
+		return dlg.GetValue()
+	finally:
+		dlg.Destroy()
+
+
+def _onzichtbaar_label(parent, tekst):
+	lb = wx.StaticText(parent, label=tekst)
+	lb.SetMinSize((0, 0))
+	lb.SetMaxSize((0, 0))
+	return lb
+
+
+def _leesveld(parent):
+	"""Klein tekstveld (1 bij 1 pixel) dat NVDA voorleest; zienden zien het niet."""
+	t = wx.TextCtrl(parent, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
+	t.SetMinSize((1, 1))
+	t.SetMaxSize((1, 1))
+	return t
+
+
+class _KopPaneel(wx.Window):
+	"""Bovenkant van het instellingen-blad: blauwe golven met je foto, naam en info."""
+
+	def __init__(self, parent, gegevens):
+		super().__init__(parent, style=wx.BORDER_NONE | wx.FULL_REPAINT_ON_RESIZE)
+		self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+		self.gegevens = gegevens  # functie die (naam, info, onder, foto_bytes) geeft
+		self.SetMinSize((-1, 150))
+		try:
+			self.DisableFocusFromKeyboard()
+		except Exception:
+			pass
+		self.Bind(wx.EVT_PAINT, self._teken)
+
+	def _teken(self, event):
+		dc = wx.AutoBufferedPaintDC(self)
+		try:
+			from . import weergave as wg
+			w, h = self.GetClientSize()
+			gc = wx.GraphicsContext.Create(dc)
+			if not gc or w <= 0 or h <= 0:
+				return
+			wg.teken_golf(gc, w, h, donker=40, thema="blauw")
+			naam, info, onder, foto = self.gegevens()
+			r = 48
+			wg.teken_avatar(gc, 24 + r, h / 2, r, naam, "persoon", "", foto)
+			x = 24 + 2 * r + 20
+			gc.SetFont(wg.lettertype(18, vet=True), wx.WHITE)
+			gc.DrawText(wg._afkappen(gc, naam, w - x - 16), x, h / 2 - 40)
+			gc.SetFont(wg.lettertype(10.5), wx.Colour(220, 230, 255))
+			gc.DrawText(wg._afkappen(gc, info or _("Nog geen info"), w - x - 16), x, h / 2 - 6)
+			gc.SetFont(wg.lettertype(9.5), wx.Colour(180, 195, 235))
+			gc.DrawText(wg._afkappen(gc, onder, w - x - 16), x, h / 2 + 18)
+		except Exception:
+			dc.SetBackground(wx.Brush(wx.Colour(8, 16, 46)))
+			dc.Clear()
+
+
+class InstellingenVenster(wx.Dialog):
+	"""Instellingen en privacy, zoals bij WhatsApp: profielfoto, naam, info, wie wat mag zien en niet storen."""
+
+	def __init__(self, parent, plugin):
+		super().__init__(parent, title=_("Instellingen"), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.CLIP_CHILDREN)
+		from . import iconen, weergave as wg
+		self.plugin = plugin
+		self.wg = wg
+		self.gekozen = None
+		self.mijn = {"naam": conf()["naam"], "weergave": "", "info": "", "foto_zicht": "iedereen", "info_zicht": "iedereen"}
+		self.foto = None
+		NAVY = wx.Colour(8, 16, 46)
+		self.SetBackgroundColour(NAVY)
+		kaart = wx.Panel(self, style=wx.TAB_TRAVERSAL | wx.CLIP_CHILDREN)
+		kaart.SetBackgroundColour(NAVY)
+		kaart.SetForegroundColour(wx.WHITE)
+		self.kop = _KopPaneel(kaart, self._kop_gegevens)
+		lb = _onzichtbaar_label(kaart, _("Mijn profiel"))
+		self.profieltekst = _leesveld(kaart)
+		self.lijst = lijst = wx.ScrolledWindow(kaart, style=wx.TAB_TRAVERSAL | wx.VSCROLL)
+		lijst.SetBackgroundColour(NAVY)
+		lijst.SetScrollRate(0, 20)
+
+		def rij(tekst, symbool, kleur, functie):
+			return wg.rij_knop(lijst, tekst, symbool, kleur, lambda e: functie())
+
+		blauw, rood, grijs = wx.Colour(30, 110, 210), wx.Colour(170, 40, 55), wx.Colour(70, 75, 95)
+		self.k_foto = rij(_("Profielfoto kiezen..."), wg.sym_camera, blauw, self.kies_foto)
+		self.k_foto_weg = rij(_("Profielfoto verwijderen"), wg.sym_prullenbak, rood, self.foto_weg)
+		self.k_naam = rij(_("Naam wijzigen..."), wg.sym_potlood, blauw, self.naam_wijzigen)
+		self.k_info = rij(_("Info over jou wijzigen..."), wg.sym_info, blauw, self.info_wijzigen)
+		self.k_foto_zicht = rij(_("Wie ziet mijn profielfoto"), wg.sym_oog, wx.Colour(120, 70, 200), lambda: self.wissel_zicht("foto_zicht"))
+		self.k_info_zicht = rij(_("Wie ziet mijn info"), wg.sym_oog, wx.Colour(120, 70, 200), lambda: self.wissel_zicht("info_zicht"))
+		self.k_stil = rij(_("Niet stor&en aanzetten"), wg.sym_maan, wx.Colour(90, 80, 180),
+		                  lambda: self.plugin.zet_niet_storen(not conf()["nietStoren"]))
+		self.k_stil_een = rij(_("Niet storen voor één persoon..."), wg.sym_maan, wx.Colour(90, 80, 180), self.stil_voor_een)
+		k_contacten = rij(_("C&ontacten"), wg.sym_persoon, grijs, lambda: self._kies("contacten"))
+		k_blok = rij(_("Gebl&okkeerd"), wg.sym_verbod, rood, lambda: self._kies("geblokkeerd"))
+		k_tel = rij(_("Mijn &telefoon (bestanden delen)"), wg.sym_paperclip, wx.Colour(40, 150, 120), lambda: self._kies("telefoon"))
+		k_meer = rij(_("Meer &instellingen van Patron Chat..."), wg.sym_tandwiel, grijs, lambda: self._kies("meer"))
+		k_terug = rij(_("Te&rug naar chats"), wg.sym_terug, grijs, lambda: self.EndModal(wx.ID_CANCEL))
+		self.k_terug = k_terug
+		ls = wx.BoxSizer(wx.VERTICAL)
+		koppen = {self.k_foto: _("Profiel"), self.k_foto_zicht: _("Privacy"), self.k_stil: _("Niet storen"),
+		          k_contacten: _("Overig")}
+		for k in (self.k_foto, self.k_foto_weg, self.k_naam, self.k_info, self.k_foto_zicht, self.k_info_zicht,
+		          self.k_stil, self.k_stil_een, k_contacten, k_blok, k_tel, k_meer, k_terug):
+			if k in koppen:
+				t = wx.StaticText(lijst, label=koppen[k])
+				t.SetFont(wg.lettertype(10, vet=True))
+				t.SetForegroundColour(wx.Colour(120, 170, 255))
+				ls.Add(t, 0, wx.LEFT | wx.TOP, 8)
+			ls.Add(k, 0, wx.ALL, 4)
+		lijst.SetSizer(ls)
+		ks = wx.BoxSizer(wx.VERTICAL)
+		ks.Add(self.kop, 0, wx.EXPAND)
+		verborgen = wx.BoxSizer(wx.HORIZONTAL)
+		verborgen.Add(lb)
+		verborgen.Add(self.profieltekst)
+		ks.Add(verborgen)
+		ks.Add(lijst, 1, wx.EXPAND | wx.TOP, 6)
+		kaart.SetSizer(ks)
+		hoofd = wx.BoxSizer(wx.VERTICAL)
+		hoofd.Add(kaart, 1, wx.EXPAND | wx.ALL, 18)
+		self.SetSizer(hoofd)
+		self.SetMinSize((520, 520))
+		self.SetSize(self.FromDIP(wx.Size(540, 760)))
+		self.CentreOnParent()
+		self._achtergrond = iconen.GolvendeAchtergrond(self, mee=[self.kop], rand=18, thema="blauw", led=wg.LED_ROOD)
+		self.Bind(wx.EVT_CHAR_HOOK, self._toets)
+		self.Bind(wx.EVT_CLOSE, lambda e: self.EndModal(wx.ID_CANCEL))
+		self.werk_bij()
+		self.profieltekst.SetFocus()
+		v = plugin.verbinding
+		if v:
+			def werk():
+				try:
+					p = v.profiel("")
+				except Exception:
+					return
+				wx.CallAfter(self._profiel, p)
+			threading.Thread(target=werk, daemon=True).start()
+
+	def _toets(self, event):
+		if event.GetKeyCode() == wx.WXK_ESCAPE:
+			self.EndModal(wx.ID_CANCEL)
+			return
+		event.Skip()
+
+	def stop(self):
+		try:
+			self._achtergrond.stop()
+		except Exception:
+			pass
+
+	def _kies(self, wat):
+		self.gekozen = wat
+		self.EndModal(wx.ID_OK)
+
+	def _kop_gegevens(self):
+		naam = self.mijn.get("weergave") or self.mijn.get("naam") or conf()["naam"]
+		onder = _("Gebruikersnaam: %s") % self.mijn.get("naam", conf()["naam"])
+		return naam, self.mijn.get("info", ""), onder, self.foto
+
+	def _profiel(self, p):
+		if not self:
+			return
+		import base64
+		self.mijn.update({k: v for k, v in p.items() if k != "foto"})
+		f = p.get("foto")
+		try:
+			self.foto = base64.b64decode(f) if isinstance(f, str) and f else None
+		except Exception:
+			self.foto = None
+		self.werk_bij()
+
+	def werk_bij(self):
+		wg = self.wg
+		aan = conf()["nietStoren"]
+		wg.zet_rij(self.k_stil, _("Niet stor&en uitzetten") if aan else _("Niet stor&en aanzetten"),
+		           kleur=wx.Colour(130, 110, 240) if aan else wx.Colour(90, 80, 180))
+		wg.zet_rij(self.k_foto_zicht, _("Wie ziet mijn profielfoto: %s") % zicht_tekst(self.mijn.get("foto_zicht")))
+		wg.zet_rij(self.k_info_zicht, _("Wie ziet mijn info: %s") % zicht_tekst(self.mijn.get("info_zicht")))
+		if self.k_foto_weg.IsShown() != bool(self.foto):
+			self.k_foto_weg.Show(bool(self.foto))
+			self.lijst.Layout()
+			self.lijst.FitInside()
+		naam, info, onder, _foto = self._kop_gegevens()
+		delen = [naam, onder, (_("Info: %s") % info) if info else _("Nog geen info"),
+		         _("Profielfoto: ja") if self.foto else _("Profielfoto: nee")]
+		self.profieltekst.SetValue("\n".join(delen))
+		self.kop.Refresh(False)
+		self.Layout()
+
+	def _bewaar(self, melding, **data):
+		v = self.plugin.verbinding
+		if not v:
+			ui.message(_("Je bent niet verbonden met de server"))
+			return
+
+		def werk():
+			try:
+				p = v.zet_profiel(**data)
+			except ServerFout as e:
+				wx.CallAfter(ui.message, e.melding)
+				return
+			except Exception:
+				wx.CallAfter(ui.message, _("Geen verbinding met de server"))
+				return
+			wx.CallAfter(klaar, p)
+
+		def klaar(p):
+			try:
+				self._profiel(p)
+			except Exception:
+				pass
+			ui.message(melding)
+		threading.Thread(target=werk, daemon=True).start()
+
+	def kies_foto(self):
+		import base64
+		import io
+		with wx.FileDialog(self, _("Kies een profielfoto"),
+		                   wildcard=_("Foto's") + " (*.jpg;*.jpeg;*.png;*.bmp;*.gif)|*.jpg;*.jpeg;*.png;*.bmp;*.gif",
+		                   style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as fd:
+			if fd.ShowModal() != wx.ID_OK:
+				return
+			pad = fd.GetPath()
+		geen_log = wx.LogNull()
+		img = wx.Image(pad)
+		del geen_log
+		if not img.IsOk():
+			ui.message(_("Deze foto lukt niet"))
+			return
+		w, h = img.GetWidth(), img.GetHeight()
+		z = min(w, h)
+		img = img.GetSubImage(wx.Rect((w - z) // 2, (h - z) // 2, z, z)).Scale(256, 256, wx.IMAGE_QUALITY_HIGH)
+		if img.HasAlpha():
+			# Doorzichtige delen wit maken (een jpg kan geen doorzichtigheid)
+			wit = wx.Image(256, 256)
+			wit.SetRGB(wx.Rect(0, 0, 256, 256), 255, 255, 255)
+			bmp = wx.Bitmap(wit)
+			dc = wx.MemoryDC(bmp)
+			dc.DrawBitmap(wx.Bitmap(img), 0, 0, True)
+			dc.SelectObject(wx.NullBitmap)
+			img = bmp.ConvertToImage()
+		img.SetOption(wx.IMAGE_OPTION_QUALITY, "85")
+		buf = io.BytesIO()
+		if not img.SaveFile(buf, wx.BITMAP_TYPE_JPEG):
+			ui.message(_("Deze foto lukt niet"))
+			return
+		self._bewaar(_("Je profielfoto is opgeslagen"), foto=base64.b64encode(buf.getvalue()).decode("ascii"))
+
+	def foto_weg(self):
+		if gui.messageBox(_("Wil je je profielfoto verwijderen?"), _("Profielfoto"), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES:
+			return
+		self._bewaar(_("Je profielfoto is verwijderd"), foto="")
+		self.k_terug.SetFocus()
+
+	def naam_wijzigen(self):
+		huidig = self.mijn.get("weergave") or self.mijn.get("naam", "")
+		naam = vraag_tekst(self, _("Je naam zoals anderen hem zien (maximaal 40 tekens). Je gebruikersnaam om in te loggen blijft hetzelfde."),
+		                   _("Naam wijzigen"), huidig)
+		if naam is None or naam.strip() == huidig:
+			return
+		self._bewaar(_("Je naam is gewijzigd"), weergave=naam.strip())
+
+	def info_wijzigen(self):
+		info = vraag_tekst(self, _("Iets over jezelf (maximaal 300 tekens), bijvoorbeeld: Beschikbaar"),
+		                   _("Info over jou"), self.mijn.get("info", ""))
+		if info is None or info == self.mijn.get("info", ""):
+			return
+		self._bewaar(_("Je info is opgeslagen"), info=info.strip())
+
+	def wissel_zicht(self, veld):
+		nu = self.mijn.get(veld, "iedereen")
+		nieuw = ZICHT[(ZICHT.index(nu) + 1) % len(ZICHT)] if nu in ZICHT else "contacten"
+		self.mijn[veld] = nieuw
+		self.werk_bij()
+		wat = _("profielfoto") if veld == "foto_zicht" else _("info")
+		self._bewaar(_("Je %(wat)s is nu te zien voor: %(wie)s") % {"wat": wat, "wie": zicht_tekst(nieuw)}, **{veld: nieuw})
+
+	def stil_voor_een(self):
+		p = self.plugin
+		items = [i for i in p.chat_overzicht() if chat_soort(i["sleutel"]) == "persoon"]
+		if not items:
+			ui.message(_("Nog geen chats"))
+			return
+		keuzes = ["%s%s" % (i["naam"], (", " + _("niet storen staat aan")) if p.chat_stil(i["sleutel"]) else "") for i in items]
+		dlg = wx.SingleChoiceDialog(self, _("Kies een persoon. Druk op OK om niet storen voor die persoon aan of uit te zetten."),
+		                            _("Niet storen voor één persoon"), keuzes)
+		if dlg.ShowModal() == wx.ID_OK:
+			i = items[dlg.GetSelection()]
+			aan = not p.chat_stil(i["sleutel"])
+			p.zet_chat_stil(i["sleutel"], aan)
+			ui.message((_("Niet storen staat aan voor %s") if aan else _("Niet storen staat uit voor %s")) % i["naam"])
+		dlg.Destroy()
+
+
+def media_van(berichten):
+	"""Gedeelde foto's, documenten, bestanden en links uit een chat (nieuwste eerst)."""
+	import re
+	fotos = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic")
+	docs = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".csv")
+	uit = []
+	for b in reversed(berichten or []):
+		soort = b.get("soort")
+		if soort == "bestand":
+			naam = (b.get("tekst") or "").lower()
+			wat = "foto" if naam.endswith(fotos) else ("document" if naam.endswith(docs) else "bestand")
+			uit.append((wat, b))
+		elif soort == "bericht":
+			for _url in re.findall(r"(?:https?://|www\.)\S+", b.get("tekst") or ""):
+				uit.append(("link", b))
+				break
+	return uit
+
+
+class MediaVenster(wx.Dialog):
+	"""Media, links en documenten van een chat. Enter: naar dat bericht in de chat."""
+
+	def __init__(self, parent, titel, media):
+		super().__init__(parent, title=titel, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+		self.SetBackgroundColour(wx.BLACK)
+		self.gekozen = None
+		self.alles = media
+		namen = {"foto": _("Foto"), "document": _("Document"), "bestand": _("Bestand"), "link": _("Link")}
+		self.filters = [("", _("Alles")), ("foto", _("Foto's")), ("document", _("Documenten")),
+		                ("bestand", _("Bestanden")), ("link", _("Links"))]
+		self.namen = namen
+		s = wx.BoxSizer(wx.VERTICAL)
+		lb1 = wx.StaticText(self, label=_("&Soort"))
+		lb1.SetForegroundColour(wx.WHITE)
+		self.keuze = wx.Choice(self, choices=["%s (%d)" % (t, len([m for m in media if not k or m[0] == k])) for k, t in self.filters])
+		self.keuze.SetSelection(0)
+		self.keuze.Bind(wx.EVT_CHOICE, lambda e: self.vul())
+		lb2 = wx.StaticText(self, label=_("&Media, links en documenten"))
+		lb2.SetForegroundColour(wx.WHITE)
+		self.lijst = wx.ListBox(self)
+		self.lijst.SetBackgroundColour(wx.Colour(20, 20, 20))
+		self.lijst.SetForegroundColour(wx.WHITE)
+		self.lijst.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.open())
+		self.Bind(wx.EVT_CHAR_HOOK, self._toets)
+		for w in (lb1, self.keuze, lb2):
+			s.Add(w, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+		s.Add(self.lijst, 1, wx.EXPAND | wx.ALL, 10)
+		k = wx.Button(self, wx.ID_CANCEL, _("Sluiten"))
+		s.Add(k, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
+		self.SetSizer(s)
+		self.SetSize(self.FromDIP(wx.Size(480, 520)))
+		self.SetEscapeId(wx.ID_CANCEL)
+		self.CentreOnParent()
+		self.vul()
+		self.lijst.SetFocus()
+
+	def vul(self):
+		k = self.filters[self.keuze.GetSelection()][0]
+		self.zichtbaar = [m for m in self.alles if not k or m[0] == k]
+		self.lijst.SetItems(["%s: %s, %s, %s" % (self.namen[w], inhoud_tekst(b) if w != "link" else b.get("tekst", ""),
+		                                         b.get("van", ""), tijd_tekst(b.get("tijd"))) for w, b in self.zichtbaar]
+		                    or [_("Nog niets gedeeld")])
+		if self.lijst.GetCount():
+			self.lijst.SetSelection(0)
+
+	def _toets(self, event):
+		if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and self.FindFocus() is self.lijst:
+			self.open()
+			return
+		event.Skip()
+
+	def open(self):
+		i = self.lijst.GetSelection()
+		if 0 <= i < len(self.zichtbaar):
+			self.gekozen = self.zichtbaar[i][1]
+			self.EndModal(wx.ID_OK)
+
+
+class ProfielVenster(wx.Dialog):
+	"""Druk op de naam bovenaan de chat: het profiel van die persoon (zwart, witte letters, geel licht rondom),
+	met alle opties als pictogrammen."""
+
+	def __init__(self, parent, plugin, sleutel, acties, status):
+		naam = plugin.toonnaam(sleutel)
+		super().__init__(parent, title=naam, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.CLIP_CHILDREN)
+		self.plugin = plugin
+		self.sleutel = sleutel
+		from . import iconen, weergave as wg
+		self.wg = wg
+		self.gekozen = None
+		self.status = status
+		self.SetBackgroundColour(wx.BLACK)
+		kaart = wx.Panel(self, style=wx.TAB_TRAVERSAL | wx.CLIP_CHILDREN)
+		kaart.SetBackgroundColour(wx.BLACK)
+		kaart.SetForegroundColour(wx.WHITE)
+		self.kaart = kaart
+		soort = chat_soort(sleutel)
+		self.soort = soort
+		p = plugin.profielen.get(sleutel, {})
+		self.foto = wx.StaticBitmap(kaart, bitmap=wg.bitmap_avatar(
+			128, naam, "groep" if soort == "groep" else "persoon", {"*": "NC", "apparaten": "PC"}.get(sleutel, ""),
+			p.get("foto_bytes"), wx.BLACK))
+		self.naam_t = wx.StaticText(kaart, label=naam.replace("&", "&&"), style=wx.ALIGN_CENTRE_HORIZONTAL)
+		self.naam_t.SetFont(wg.lettertype(20, vet=True))
+		self.naam_t.SetForegroundColour(wx.WHITE)
+		self.status_t = wx.StaticText(kaart, label=status, style=wx.ALIGN_CENTRE_HORIZONTAL)
+		self.status_t.SetFont(wg.lettertype(10))
+		self.status_t.SetForegroundColour(wx.Colour(170, 170, 170))
+		self.extra_t = wx.StaticText(kaart, label="", style=wx.ALIGN_CENTRE_HORIZONTAL)
+		self.extra_t.SetFont(wg.lettertype(9.5))
+		self.extra_t.SetForegroundColour(wx.Colour(140, 140, 140))
+		self.info_t = wx.StaticText(kaart, label="", style=wx.ALIGN_CENTRE_HORIZONTAL)
+		self.info_t.SetFont(wg.lettertype(11))
+		self.info_t.SetForegroundColour(wx.WHITE)
+		lb = _onzichtbaar_label(kaart, _("Profiel"))
+		self.leestekst = _leesveld(kaart)
+		# Media uit deze chat
+		c = plugin.opslag.chats.get(sleutel, {}) if plugin.opslag else {}
+		self.media = media_van(c.get("berichten"))
+		# Alle opties als ronde pictogrammen (NVDA leest de naam voor)
+		symbolen = {
+			_("Bellen"): (wg.sym_bellen, wg.GROEN), _("Niet meer als favoriet"): (wg.sym_ster, wx.Colour(200, 160, 0)),
+			_("Als favoriet markeren"): (wg.sym_ster, wx.Colour(80, 80, 88)),
+			_("Uit contacten verwijderen"): (wg.sym_persoon_min, wx.Colour(80, 80, 88)),
+			_("Aan contacten toevoegen"): (wg.sym_persoon_plus, wx.Colour(30, 110, 210)),
+			_("Niet storen voor deze chat uitzetten"): (wg.sym_maan, wx.Colour(130, 110, 240)),
+			_("Niet storen voor deze chat aanzetten"): (wg.sym_maan, wx.Colour(80, 80, 88)),
+			_("Deblokkeren"): (wg.sym_verbod, wx.Colour(80, 80, 88)), _("Blokkeren..."): (wg.sym_verbod, wx.Colour(190, 35, 50)),
+			_("Groepsgesprek starten of meedoen"): (wg.sym_bellen, wg.GROEN),
+			_("Meldingen weer aanzetten"): (wg.sym_maan, wx.Colour(130, 110, 240)),
+			_("Meldingen dempen (alleen nog bij @vermelding)"): (wg.sym_maan, wx.Colour(80, 80, 88)),
+			_("Leden bekijken"): (wg.sym_groep, wx.Colour(80, 80, 88)), _("Leden toevoegen..."): (wg.sym_persoon_plus, wx.Colour(30, 110, 210)),
+			_("Lid verwijderen..."): (wg.sym_persoon_min, wx.Colour(80, 80, 88)), _("Groep hernoemen..."): (wg.sym_potlood, wx.Colour(80, 80, 88)),
+			_("Groep verlaten..."): (wg.sym_deur, wx.Colour(190, 35, 50)),
+			_("Link voor je telefoon kopiëren"): (wg.sym_paperclip, wx.Colour(80, 80, 88)),
+			_("Losmaken"): (wg.sym_punaise, wx.Colour(200, 160, 0)), _("Vastmaken bovenaan (maximaal 5)"): (wg.sym_punaise, wx.Colour(80, 80, 88)),
+			_("Chat verwijderen..."): (wg.sym_prullenbak, wx.Colour(190, 35, 50)),
+			_("Geschiedenis wissen..."): (wg.sym_prullenbak, wx.Colour(190, 35, 50)),
+		}
+		knoppen = []
+		for label, functie in acties:
+			tekst = label.split("\t")[0]
+			sym, kleur = symbolen.get(tekst, (wg.sym_zoeken, wx.Colour(80, 80, 88)))
+			knoppen.append(wg.ronde_knop(kaart, tekst, lambda e, f=functie: self._kies(f), kleur, sym, 52))
+		knoppen.insert(min(2, len(knoppen)), wg.ronde_knop(
+			kaart, _("Media, links en documenten (%d)") % len(self.media), lambda e: self.open_media(),
+			wx.Colour(30, 110, 210), wg.sym_media, 52))
+		if soort == "persoon":
+			knoppen.insert(min(3, len(knoppen)), wg.ronde_knop(
+				kaart, _("Eigen naam geven (alleen voor jou)..."), lambda e: self.geef_naam(), wx.Colour(80, 80, 88), wg.sym_potlood, 52))
+		k_terug = wg.ronde_knop(kaart, _("Te&rug naar de chat"), lambda e: self.EndModal(wx.ID_CANCEL), wx.Colour(60, 60, 66), wg.sym_terug, 40)
+		for k in knoppen + [k_terug]:
+			k.SetBackgroundColour(wx.BLACK)
+			wg.zet_bol(k)
+		ks = wx.BoxSizer(wx.VERTICAL)
+		boven = wx.BoxSizer(wx.HORIZONTAL)
+		boven.Add(k_terug, 0)
+		ks.Add(boven, 0, wx.ALL, 8)
+		ks.Add(self.foto, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP, 4)
+		for t, ruimte in ((self.naam_t, 10), (self.status_t, 2), (self.extra_t, 2), (self.info_t, 12)):
+			ks.Add(t, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, ruimte)
+		verborgen = wx.BoxSizer(wx.HORIZONTAL)
+		verborgen.Add(lb)
+		verborgen.Add(self.leestekst)
+		ks.Add(verborgen)
+		rooster = wx.WrapSizer(wx.HORIZONTAL)
+		for k in knoppen:
+			rooster.Add(k, 0, wx.ALL, 8)
+		ks.Add(rooster, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.ALL, 14)
+		kaart.SetSizer(ks)
+		hoofd = wx.BoxSizer(wx.VERTICAL)
+		hoofd.Add(kaart, 1, wx.EXPAND | wx.ALL, 16)
+		self.SetSizer(hoofd)
+		self.SetMinSize((440, 560))
+		self.SetSize(self.FromDIP(wx.Size(500, 680)))
+		# Volgorde voor Tab: eerst het leesveld met alles over deze persoon, dan de pictogrammen, dan terug
+		try:
+			k_terug.MoveAfterInTabOrder(knoppen[-1])
+		except Exception:
+			pass
+		self.CentreOnParent()
+		self._achtergrond = iconen.GolvendeAchtergrond(self, rand=16, thema=None, led=wg.LED_GEEL)
+		self.Bind(wx.EVT_CHAR_HOOK, self._toets)
+		self.toon_profiel(p)
+		self.leestekst.SetFocus()
+		if soort == "persoon":
+			plugin.haal_profiel(sleutel, na=self._nieuw_profiel)
+
+	def _toets(self, event):
+		if event.GetKeyCode() == wx.WXK_ESCAPE:
+			self.EndModal(wx.ID_CANCEL)
+			return
+		event.Skip()
+
+	def stop(self):
+		try:
+			self._achtergrond.stop()
+		except Exception:
+			pass
+
+	def _kies(self, functie):
+		self.gekozen = functie
+		self.EndModal(wx.ID_OK)
+
+	def _nieuw_profiel(self, p):
+		try:
+			if not self or not self.IsShown():
+				return
+			self.toon_profiel(p or {})
+		except Exception:
+			pass
+
+	def toon_profiel(self, p):
+		wg = self.wg
+		naam = self.plugin.toonnaam(self.sleutel)
+		extra = []
+		if self.soort == "persoon":
+			echte = self.plugin.weergavenaam(self.sleutel)
+			if naam != echte:
+				extra.append("~" + echte)
+		info = p.get("info") or ""
+		if p.get("foto_bytes"):
+			self.foto.SetBitmap(wg.bitmap_avatar(128, naam, "persoon", "", p.get("foto_bytes"), wx.BLACK))
+		self.naam_t.SetLabel(naam.replace("&", "&&"))
+		self.extra_t.SetLabel("  ".join(extra))
+		self.info_t.SetLabel(info)
+		self.info_t.Wrap(380)
+		self.SetTitle(naam)
+		delen = [naam, self.status]
+		if extra:
+			delen.append(_("Gebruikersnaam: %s") % self.plugin.weergavenaam(self.sleutel))
+		if info:
+			delen.append(_("Info: %s") % info)
+		if self.soort == "persoon":
+			delen.append(_("Profielfoto: ja") if p.get("foto_bytes") else _("Profielfoto: nee"))
+		delen.append(_("Media, links en documenten: %d") % len(self.media))
+		delen.append(_("Druk op Tab voor de opties"))
+		self.leestekst.SetValue("\n".join(delen))
+		self.kaart.Layout()
+
+	def open_media(self):
+		dlg = MediaVenster(self, _("Media, links en documenten"), self.media)
+		dlg.ShowModal()
+		b = dlg.gekozen
+		dlg.Destroy()
+		if b is not None:
+			venster = self.GetParent()
+			sleutel = self.sleutel
+			self._kies(lambda: venster.ga_naar_bericht(sleutel, b))
+
+	def geef_naam(self):
+		huidig = self.plugin.bijnaam(self.sleutel)
+		naam = vraag_tekst(
+			self, _("Hoe wil je deze persoon noemen? Alleen jij ziet deze naam. Laat leeg om de gewone naam te gebruiken."),
+			_("Eigen naam geven"), huidig)
+		if naam is None or naam == huidig:
+			return
+		self.plugin.zet_bijnaam(self.sleutel, naam)
+		ui.message(_("Opgeslagen als %s") % naam if naam.strip() else _("De gewone naam wordt weer gebruikt"))
+		self.toon_profiel(self.plugin.profielen.get(self.sleutel, {}))
+
+
 class ChatInfoVenster(wx.Dialog):
 	"""Venster als je op de naam drukt: alle opties voor deze chat als knoppen onder elkaar (met Tab doorheen)."""
 
@@ -2603,6 +3295,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._offline_sinds = {}
 		self._online_gemeld = {}
 		self.namen = {}
+		self.profielen = {}  # sleutel -> profiel van de server (met foto als bytes)
+		self._profielen_tijd = 0
 		self._typen_gemeld = {}
 		self._update_gevraagd = False
 		self._update_timer = None
@@ -2776,6 +3470,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				self.opslag.chat("groep:" + gid, g["naam"])
 		if self.venster:
 			self.venster.vul_chats()
+		self.haal_profielen()
 
 	def ververs_overzicht(self):
 		if self.verbinding:
@@ -2819,6 +3514,106 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return self.namen[sleutel]
 		c = self.opslag.chats.get(sleutel) if self.opslag else None
 		return c["naam"] if c else sleutel
+
+	# ---- profielen, profielfoto's en eigen namen voor contacten ----
+	def bijnaam(self, sleutel):
+		for regel in conf()["bijnamen"]:
+			k, _sep, v = regel.partition("=")
+			if k == sleutel and v:
+				return v
+		return ""
+
+	def zet_bijnaam(self, sleutel, naam):
+		lijst = [r for r in conf()["bijnamen"] if r.partition("=")[0] != sleutel]
+		naam = " ".join((naam or "").replace("=", " ").split())[:40]
+		if naam:
+			lijst.append("%s=%s" % (sleutel, naam))
+		conf()["bijnamen"] = lijst
+		if self.venster:
+			self.venster.vul_chats()
+			if self.venster.huidige == sleutel:
+				self.venster.werk_kop_bij()
+
+	def toonnaam(self, sleutel):
+		"""De naam die je ziet: je eigen naam voor iemand, anders de naam uit zijn profiel, anders de gebruikersnaam."""
+		if chat_soort(sleutel) == "persoon":
+			b = self.bijnaam(sleutel)
+			if b:
+				return b
+			w = self.profielen.get(sleutel, {}).get("weergave")
+			if w:
+				return w
+		return self.weergavenaam(sleutel)
+
+	def _zet_profiel(self, sleutel, p):
+		import base64
+		p = dict(p)
+		foto = p.get("foto")
+		if isinstance(foto, str) and foto:
+			try:
+				p["foto_bytes"] = base64.b64decode(foto)
+			except Exception:
+				p["foto_bytes"] = None
+		else:
+			p["foto_bytes"] = None
+		p.pop("foto", None)
+		self.profielen[sleutel] = p
+
+	def haal_profiel(self, sleutel, na=None):
+		v = self.verbinding
+		if not v or not sleutel:
+			return
+
+		def werk():
+			try:
+				p = v.profiel(sleutel)
+			except Exception:
+				return
+			wx.CallAfter(klaar, p)
+
+		def klaar(p):
+			self._zet_profiel(sleutel or "", p)
+			if self.venster:
+				self.venster.vul_chats()
+				if self.venster.huidige == sleutel:
+					self.venster.werk_kop_bij()
+			if na:
+				na(self.profielen.get(sleutel))
+		threading.Thread(target=werk, daemon=True).start()
+
+	def haal_profielen(self, forceer=False):
+		"""Profielfoto's en namen van je chats ophalen (op de achtergrond, hooguit eens per 10 minuten)."""
+		v = self.verbinding
+		if not v or not self.opslag or (not forceer and time.time() - self._profielen_tijd < 600):
+			return
+		self._profielen_tijd = time.time()
+		wie = sorted({s for s in set(self.opslag.chats) | set(self.contacten) if chat_soort(s) == "persoon"})[:200]
+		if not wie:
+			return
+
+		def werk():
+			try:
+				versies = v.profielen(wie)
+			except Exception:
+				return
+			nieuw = {}
+			for naam, info in versies.items():
+				k = naam.lower()
+				oud = self.profielen.get(k)
+				if info.get("versie") and (not oud or oud.get("versie") != info.get("versie")):
+					try:
+						nieuw[k] = v.profiel(k)
+					except Exception:
+						pass
+			if nieuw:
+				wx.CallAfter(klaar, nieuw)
+
+		def klaar(nieuw):
+			for k, p in nieuw.items():
+				self._zet_profiel(k, p)
+			if self.venster:
+				self.venster.vul_chats()
+		threading.Thread(target=werk, daemon=True).start()
 
 	def telefoonlink(self):
 		return conf()["server"].rstrip("/") + "/telefoon"
@@ -2877,7 +3672,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if s.startswith("groep:") and s[6:] not in self.groepen:
 				continue
 			c = self.opslag.chats.get(s, {})
-			naam = self.weergavenaam(s)
+			naam = self.toonnaam(s)
 			soort = chat_soort(s)
 			if soort == "groep":
 				delen = [_("groep %s") % naam]
@@ -2921,6 +3716,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"voorbeeld": voorbeeld, "tijd": tijd, "ongelezen": c.get("ongelezen") or 0,
 				"online": soort == "persoon" and s in self.online, "vast": s in vast,
 				"letters": {"*": "NC", "apparaten": "PC"}.get(s, ""),
+				"foto": self.profielen.get(s, {}).get("foto_bytes"),
 				"sleutel": s, "naam": naam, "tekst": ", ".join(delen),
 				# Vastgemaakte chats bovenaan (in volgorde van vastmaken), daarna de meest recente chat eerst
 				"volgorde": (vast.index(s) if s in vast else len(vast), -(c.get("laatst") or 0), naam.lower()),
@@ -3066,6 +3862,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				self.inkomend_gesprek(e.get("van", ""), e.get("gesprek_id"))
 		elif soort == "gemiste_oproep":
 			self.gemiste_oproep(e.get("van", ""))
+		elif soort == "profiel":
+			self.haal_profiel((e.get("naam") or "").lower())
 		elif soort == "gesprek":
 			if self.gesprek and self.gesprek.gesprek_id == e.get("gesprek_id"):
 				self.gesprek.gebeurtenis(e.get("gebeurtenis"))

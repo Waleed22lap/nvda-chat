@@ -17,13 +17,19 @@ except ImportError:  # pragma: no cover
 
 GOUD = wx.Colour(212, 160, 40)
 GOUD_LICHT = wx.Colour(240, 200, 90)
-KAART = wx.Colour(20, 20, 28)
-VAK = wx.Colour(34, 34, 46)
+BLAUW_KNOP = wx.Colour(40, 100, 240)   # verstuurknop, zoals Instagram
+KAART = wx.Colour(11, 11, 13)         # zwart, zoals WhatsApp
+VAK = wx.Colour(36, 36, 40)            # zoekbalk en invoerveld: donkergrijs
 TEKST = wx.Colour(240, 240, 245)
 GRIJS = wx.Colour(160, 160, 175)
-GROEN = wx.Colour(46, 190, 90)
-EIGEN = wx.Colour(30, 86, 190)        # mijn ballonnen: diep blauw (minder geel, rustiger)
-ANDER = wx.Colour(44, 44, 58)         # ballonnen van de ander: donker
+GROEN = wx.Colour(37, 211, 102)       # accent zoals WhatsApp
+GROEN_DONKER = wx.Colour(16, 70, 40)
+ACCENT = wx.Colour(255, 255, 255)      # wit: gekozen knopjes, tellers en ongelezen (was groen)
+LED = (40, 140, 255)                   # blauw licht rond het scherm
+LED_ROOD = (235, 30, 50)
+LED_GEEL = (255, 200, 0)
+EIGEN = wx.Colour(40, 100, 240)       # mijn ballonnen: blauw (zoals Instagram)
+ANDER = wx.Colour(58, 58, 64)         # ballonnen van de ander: donkergrijs
 
 ROOD = (215, 35, 60)
 BLAUW = (35, 85, 215)
@@ -35,38 +41,114 @@ def _meng(a, b, f):
 	return wx.Colour(*(int(a[i] + (b[i] - a[i]) * f) for i in range(3)))
 
 
-def teken_golf(gc, w, h, donker=0, t=None):
-	"""Rood, blauw en geel die golven, met een glans. donker (0-255) legt er een donkere laag over."""
+THEMAS = {
+	# basis1, basis2, midden, golf-licht, golf-licht2, golf-donker, baan, donkerlaag
+	"rood": ((120, 0, 18), (150, 8, 28), (225, 30, 50), (255, 90, 100), (255, 140, 140), (60, 0, 10), (255, 150, 150), (20, 0, 4)),
+	"blauw": ((6, 30, 110), (10, 44, 140), (40, 110, 230), (110, 170, 255), (150, 200, 255), (2, 12, 50), (160, 200, 255), (2, 6, 24)),
+}
+
+
+def teken_golf(gc, w, h, donker=0, t=None, thema="rood"):
+	"""Achtergrond die golft: van links naar rechts en van boven naar beneden (rood of blauw).
+	donker (0-255) legt er een donkere laag over (zodat tekst goed leesbaar blijft)."""
 	t = (time.time() - _BEGIN) if t is None else t
-	f1 = (math.sin(t * 0.6) + 1) / 2
-	f2 = (math.sin(t * 0.6 + 2.1) + 1) / 2
-	f3 = (math.sin(t * 0.6 + 4.2) + 1) / 2
-	stops = wx.GraphicsGradientStops(_meng(ROOD, BLAUW, f1), _meng(GEEL, ROOD, f3))
-	stops.Add(_meng(BLAUW, GEEL, f2), 0.5 + 0.25 * math.sin(t * 0.8))
-	hoek = t * 0.15
-	dx, dy = math.cos(hoek) * w * 0.6, math.sin(hoek) * h * 0.6
 	gc.SetPen(wx.TRANSPARENT_PEN)
-	gc.SetBrush(gc.CreateLinearGradientBrush(w / 2 - dx, h / 2 - dy, w / 2 + dx, h / 2 + dy, stops))
+	if thema == "zwart":
+		gc.SetBrush(wx.Brush(KAART))
+		gc.DrawRectangle(0, 0, w, h)
+		return
+	k = THEMAS.get(thema, THEMAS["rood"])
+	stops = wx.GraphicsGradientStops(wx.Colour(*k[0]), wx.Colour(*k[1]))
+	stops.Add(wx.Colour(*k[2]), 0.5 + 0.2 * math.sin(t * 0.7))
+	gc.SetBrush(gc.CreateLinearGradientBrush(0, 0, w, h, stops))
 	gc.DrawRectangle(0, 0, w, h)
-	for laag, (snel, hoogte, kleur) in enumerate(((1.1, 0.55, (255, 255, 255, 50)), (0.7, 0.72, (0, 0, 0, 45)))):
+	# Golven die van links naar rechts lopen
+	for laag, (snel, hoogte, kleur) in enumerate(((1.4, 0.35, k[3] + (45,)), (1.0, 0.62, k[4] + (35,)),
+	                                              (0.7, 0.85, k[5] + (70,)))):
 		p = gc.CreatePath()
 		p.MoveToPoint(0, h)
-		stappen = 24
+		stappen = 28
 		for i in range(stappen + 1):
 			x = w * i / stappen
-			p.AddLineToPoint(x, h * hoogte + math.sin(x / max(w, 1) * 9.4 + t * snel + laag) * h * 0.08)
+			p.AddLineToPoint(x, h * hoogte + math.sin(x / max(w, 1) * 8.0 - t * snel + laag * 1.7) * h * 0.07)
 		p.AddLineToPoint(w, h)
 		p.CloseSubpath()
 		gc.SetBrush(wx.Brush(wx.Colour(*kleur)))
 		gc.FillPath(p)
-	pos = ((t * 0.25) % 1.6 - 0.3) * w
-	glans = wx.GraphicsGradientStops(wx.Colour(255, 255, 255, 0), wx.Colour(255, 255, 255, 0))
-	glans.Add(wx.Colour(255, 255, 255, 75), 0.5)
-	gc.SetBrush(gc.CreateLinearGradientBrush(pos - w * 0.15, 0, pos + w * 0.15, 0, glans))
-	gc.DrawRectangle(0, 0, w, h)
+	# Lichte banen die van boven naar beneden lopen
+	for n in range(2):
+		pos = (((t * 0.12) + n * 0.55) % 1.3 - 0.15) * h
+		baan = wx.GraphicsGradientStops(wx.Colour(*(k[6] + (0,))), wx.Colour(*(k[6] + (0,))))
+		baan.Add(wx.Colour(*(k[6] + (55,))), 0.5)
+		gc.SetBrush(gc.CreateLinearGradientBrush(0, pos - h * 0.12, 0, pos + h * 0.12, baan))
+		gc.DrawRectangle(0, pos - h * 0.12, w, h * 0.24)
 	if donker:
-		gc.SetBrush(wx.Brush(wx.Colour(10, 10, 16, donker)))
+		gc.SetBrush(wx.Brush(wx.Colour(*(k[7] + (donker,)))))
 		gc.DrawRectangle(0, 0, w, h)
+
+
+def _punt_op_rand(d, x0, y0, x1, y1):
+	"""Punt op afstand d langs de rand van een rechthoek (met de klok mee)."""
+	bw, bh = x1 - x0, y1 - y0
+	d %= 2 * (bw + bh)
+	if d < bw:
+		return x0 + d, y0
+	d -= bw
+	if d < bh:
+		return x1, y0 + d
+	d -= bh
+	if d < bw:
+		return x1 - d, y1
+	return x0, y1 - (d - bw)
+
+
+def teken_led_roodblauw(gc, w, h, rand=8, t=None):
+	"""Ledlicht rondom het hele scherm: rood en blauw die als golfjes heen en terug bewegen."""
+	t = (time.time() - _BEGIN) if t is None else t
+	x0, y0, x1, y1 = rand, rand, w - rand, h - rand
+	if x1 - x0 < 20 or y1 - y0 < 20:
+		return
+	omtrek = 2 * ((x1 - x0) + (y1 - y0))
+	stukken = 120
+	schuif = math.sin(t * 0.7) * omtrek * 0.35   # heen en terug
+	golven = 4.0
+	R, B = (235, 25, 45), (30, 110, 255)
+	punten = [_punt_op_rand(omtrek * i / stukken, x0, y0, x1, y1) for i in range(stukken + 1)]
+	for dik, alfa in ((12, 70), (5, 255)):
+		for i in range(stukken):
+			d = omtrek * (i + 0.5) / stukken
+			f = (math.sin((d + schuif) / omtrek * 2 * math.pi * golven) + 1) / 2
+			kleur = wx.Colour(int(R[0] + (B[0] - R[0]) * f), int(R[1] + (B[1] - R[1]) * f), int(R[2] + (B[2] - R[2]) * f), alfa)
+			gc.SetPen(wx.Pen(kleur, dik))
+			(ax, ay), (bx, by) = punten[i], punten[i + 1]
+			gc.StrokeLine(ax, ay, bx, by)
+
+
+def teken_led(gc, w, h, rand=8, t=None, kleur=None):
+	"""Ledlicht (standaard blauw) dat rond het scherm draait."""
+	t = (time.time() - _BEGIN) if t is None else t
+	LED = kleur or globals()["LED"]
+	x0, y0, x1, y1 = rand, rand, w - rand, h - rand
+	if x1 - x0 < 20 or y1 - y0 < 20:
+		return
+	omtrek = 2 * ((x1 - x0) + (y1 - y0))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.SetPen(wx.Pen(wx.Colour(LED[0], LED[1], LED[2], 70), 2))
+	gc.DrawRoundedRectangle(x0, y0, x1 - x0, y1 - y0, 10)
+	kop = (t / 4.0) % 1.0 * omtrek     # één rondje in 4 seconden
+	lengte = omtrek * 0.28
+	stukken = 48
+	for dik, sterkte in ((12, 0.25), (5, 0.9)):
+		vorig = _punt_op_rand(kop - lengte, x0, y0, x1, y1)
+		for i in range(1, stukken + 1):
+			f = i / stukken
+			p = _punt_op_rand(kop - lengte + lengte * f, x0, y0, x1, y1)
+			a = int(255 * sterkte * f)
+			kleur = wx.Colour(min(255, LED[0] + int(150 * f * f)), min(255, LED[1] + int(100 * f * f)),
+			                  min(255, LED[2] + int(120 * f * f)), a)
+			gc.SetPen(wx.Pen(kleur, dik))
+			gc.StrokeLine(vorig[0], vorig[1], p[0], p[1])
+			vorig = p
 
 
 _FONTS = {}
@@ -212,7 +294,7 @@ class _Weergave(wx.Window):
 			return
 		try:
 			if not getattr(self, "_zonder_golf", False):
-				teken_golf(gc, w, h, donker=self.DONKER)
+				teken_golf(gc, w, h, donker=self.DONKER, thema=getattr(self, "THEMA", "rood"))
 			else:
 				raise RuntimeError
 		except Exception:
@@ -242,11 +324,84 @@ class _Weergave(wx.Window):
 			gc.DrawText(tekst, (w - tw) / 2, h / 2 - 10)
 
 
-class ChatLijstWeergave(_Weergave):
-	"""De chats zoals in WhatsApp: rondje met letters, naam vetgedrukt, laatste bericht, tijd en teller."""
+_RONDE_FOTOS = {}
 
-	DONKER = 225
-	HOOGTE = 66
+
+def rond_bitmap(data, grootte):
+	"""Profielfoto (jpg/png als bytes) als rond plaatje."""
+	sleutel = (zlib.crc32(data), grootte)
+	if sleutel in _RONDE_FOTOS:
+		return _RONDE_FOTOS[sleutel]
+	bmp = None
+	try:
+		import io
+		log_null = wx.LogNull()  # geen foutvensters bij een kapotte foto
+		img = wx.Image(io.BytesIO(data))
+		del log_null
+		if img.IsOk():
+			w, h = img.GetWidth(), img.GetHeight()
+			z = min(w, h)
+			img = img.GetSubImage(wx.Rect((w - z) // 2, (h - z) // 2, z, z)).Scale(grootte, grootte, wx.IMAGE_QUALITY_HIGH)
+			if not img.HasAlpha():
+				img.InitAlpha()
+			r = grootte / 2.0
+			for y in range(grootte):
+				for x in range(grootte):
+					d = math.hypot(x + 0.5 - r, y + 0.5 - r)
+					if d > r:
+						img.SetAlpha(x, y, 0)
+					elif d > r - 1:
+						img.SetAlpha(x, y, int(255 * (r - d)))
+			bmp = wx.Bitmap(img)
+	except Exception:
+		bmp = None
+	if len(_RONDE_FOTOS) > 300:
+		_RONDE_FOTOS.clear()
+	_RONDE_FOTOS[sleutel] = bmp
+	return bmp
+
+
+def teken_avatar(gc, cx, cy, r, naam, soort="persoon", letters="", foto=None):
+	"""Rondje zoals bij WhatsApp: de profielfoto, of zonder foto een donkere kleur met een poppetje erin."""
+	if foto:
+		bmp = rond_bitmap(foto, int(2 * r))
+		if bmp:
+			gc.DrawBitmap(bmp, cx - r, cy - r, 2 * r, 2 * r)
+			return
+	kleur = naamkleur(naam)
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	gc.SetBrush(wx.Brush(kleur.ChangeLightness(35)))
+	gc.DrawEllipse(cx - r, cy - r, 2 * r, 2 * r)
+	licht = kleur.ChangeLightness(135)
+	if letters:
+		gc.SetFont(lettertype(12, vet=True), licht)
+		tw, th = gc.GetTextExtent(letters)
+		gc.DrawText(letters, cx - tw / 2, cy - th / 2)
+		return
+	gc.SetBrush(wx.Brush(licht))
+	if soort == "groep":
+		for dx, schaal in ((-0.36, 0.8), (0.36, 0.8)):
+			hr = r * 0.17 * schaal / 0.8
+			gc.DrawEllipse(cx + dx * r - hr, cy - r * 0.38, 2 * hr, 2 * hr)
+			p = gc.CreatePath()
+			p.AddArc(cx + dx * r, cy + r * 0.32, r * 0.3, math.pi, 0, True)
+			p.CloseSubpath()
+			gc.FillPath(p)
+		return
+	hr = r * 0.2
+	gc.DrawEllipse(cx - hr, cy - r * 0.42, 2 * hr, 2 * hr)
+	p = gc.CreatePath()
+	p.AddArc(cx, cy + r * 0.38, r * 0.38, math.pi, 0, True)
+	p.CloseSubpath()
+	gc.FillPath(p)
+
+
+class ChatLijstWeergave(_Weergave):
+	"""De chats zoals in WhatsApp: rondje met poppetje, naam groot en vet, laatste bericht, tijd en teller."""
+
+	DONKER = 0
+	THEMA = "zwart"
+	HOOGTE = 78
 	LEEG = ""
 
 	def __init__(self, parent, bron, items, **kw):
@@ -262,60 +417,57 @@ class ChatLijstWeergave(_Weergave):
 			return
 		it = items[i]
 		naam = it.get("naam", "")
+		sleutel = it.get("sleutel", "")
 		if gekozen:
-			gc.SetPen(wx.Pen(GOUD, 2) if focus else wx.TRANSPARENT_PEN)
-			gc.SetBrush(wx.Brush(wx.Colour(255, 255, 255, 30)))
-			gc.DrawRoundedRectangle(6, top + 3, w - 12, h - 6, 12)
-		# Rondje met letters
-		r = 23
+			gc.SetPen(wx.Pen(ACCENT, 2) if focus else wx.TRANSPARENT_PEN)
+			gc.SetBrush(wx.Brush(wx.Colour(255, 255, 255, 26)))
+			gc.DrawRoundedRectangle(6, top + 3, w - 12, h - 6, 14)
+		r = 26
 		cx, cy = 16 + r, top + h / 2
-		gc.SetPen(wx.TRANSPARENT_PEN)
-		gc.SetBrush(wx.Brush(naamkleur(naam)))
-		gc.DrawEllipse(cx - r, cy - r, 2 * r, 2 * r)
-		gc.SetFont(lettertype(11, vet=True), wx.WHITE)
-		letters = it.get("letters") or initialen(naam)
-		tw, th = gc.GetTextExtent(letters)
-		gc.DrawText(letters, cx - tw / 2, cy - th / 2)
+		soort = "groep" if sleutel.startswith("groep:") else "persoon"
+		teken_avatar(gc, cx, cy, r, naam, soort, it.get("letters", ""), it.get("foto"))
 		if it.get("online"):
-			gc.SetPen(wx.Pen(KAART, 2))
-			gc.SetBrush(wx.Brush(GROEN))
-			gc.DrawEllipse(cx + r * 0.45, cy + r * 0.45, 13, 13)
+			gc.SetPen(wx.Pen(wx.Colour(20, 0, 4), 2))
+			gc.SetBrush(wx.Brush(ACCENT))
+			gc.DrawEllipse(cx + r * 0.5, cy + r * 0.5, 14, 14)
 		x = cx + r + 14
-		# Tijd rechtsboven
-		gc.SetFont(lettertype(9, vet=bool(it.get("ongelezen"))), GOUD_LICHT if it.get("ongelezen") else GRIJS)
+		ongelezen = it.get("ongelezen")
+		# Tijd rechtsboven (groen als er iets ongelezen is)
+		gc.SetFont(lettertype(10, vet=bool(ongelezen)), ACCENT if ongelezen else wx.Colour(235, 235, 235))
 		tijd = it.get("tijd", "")
 		tijd_b = gc.GetTextExtent(tijd)[0]
-		gc.DrawText(tijd, w - 18 - tijd_b, top + 14)
-		# Naam (vet)
-		gc.SetFont(lettertype(11, vet=True), TEKST)
+		gc.DrawText(tijd, w - 18 - tijd_b, top + 15)
+		# Naam: groot en vet
+		gc.SetFont(lettertype(13, vet=True), wx.WHITE)
 		gc.DrawText(_afkappen(gc, naam, w - x - tijd_b - 30), x, top + 11)
-		# Laatste bericht (grijs) en teller
+		# Laatste bericht (grijs) en groene teller
 		rechts = 18
-		if it.get("ongelezen"):
-			teller = str(it["ongelezen"])
-			gc.SetFont(lettertype(9, vet=True), KAART)
+		if ongelezen:
+			teller = str(ongelezen)
+			gc.SetFont(lettertype(9.5, vet=True), wx.Colour(10, 10, 10))
 			bt, bh = gc.GetTextExtent(teller)
-			bw = max(22, bt + 12)
+			bw = max(24, bt + 12)
 			gc.SetPen(wx.TRANSPARENT_PEN)
-			gc.SetBrush(wx.Brush(GOUD))
-			gc.DrawRoundedRectangle(w - 18 - bw, top + 36, bw, 20, 10)
-			gc.DrawText(teller, w - 18 - bw + (bw - bt) / 2, top + 36 + (20 - bh) / 2)
+			gc.SetBrush(wx.Brush(ACCENT))
+			gc.DrawRoundedRectangle(w - 18 - bw, top + 42, bw, 22, 11)
+			gc.DrawText(teller, w - 18 - bw + (bw - bt) / 2, top + 42 + (22 - bh) / 2)
 			rechts += bw + 8
 		if it.get("vast"):
-			gc.SetBrush(wx.Brush(GOUD_LICHT))
-			gc.DrawEllipse(w - rechts - 10, top + 42, 8, 8)
+			gc.SetBrush(wx.Brush(GRIJS))
+			gc.DrawEllipse(w - rechts - 10, top + 49, 8, 8)
 			rechts += 16
-		gc.SetFont(lettertype(10), GRIJS)
-		gc.DrawText(_afkappen(gc, it.get("voorbeeld", ""), w - x - rechts), x, top + 37)
+		gc.SetFont(lettertype(10.5), wx.Colour(235, 235, 235))
+		gc.DrawText(_afkappen(gc, it.get("voorbeeld", ""), w - x - rechts), x, top + 43)
 		# Dunne lijn tussen de chats
-		gc.SetPen(wx.Pen(wx.Colour(255, 255, 255, 18), 1))
+		gc.SetPen(wx.Pen(wx.Colour(255, 255, 255, 22), 1))
 		gc.StrokeLine(x, top + h - 1, w - 12, top + h - 1)
 
 
 class BerichtenWeergave(_Weergave):
 	"""Berichten als chatballonnen: die van jou rechts in goud, die van de ander links."""
 
-	DONKER = 195
+	DONKER = 0
+	THEMA = "zwart"
 	LEEG = ""
 
 	def __init__(self, parent, bron, tekst_van, tijd_van, status_van, antwoord_van, groep, **kw):
@@ -393,7 +545,7 @@ class BerichtenWeergave(_Weergave):
 		else:
 			x = 16
 			kleur = ANDER
-		gc.SetPen(wx.Pen(wx.WHITE, 2) if gekozen and focus else (wx.Pen(GOUD_LICHT, 1) if gekozen else wx.TRANSPARENT_PEN))
+		gc.SetPen(wx.Pen(wx.WHITE, 2) if gekozen and focus else (wx.Pen(wx.Colour(200, 200, 205), 1) if gekozen else wx.TRANSPARENT_PEN))
 		gc.SetBrush(wx.Brush(kleur))
 		gc.DrawRoundedRectangle(x, top, bb, bh, 14 if not midden else bh / 2)
 		if not midden:
@@ -420,7 +572,7 @@ class BerichtenWeergave(_Weergave):
 			gc.SetPen(wx.TRANSPARENT_PEN)
 			gc.SetBrush(wx.Brush(wx.Colour(0, 0, 0, 45)))
 			gc.DrawRoundedRectangle(tx - 4, ty, bb - 20, 32, 6)
-			gc.SetBrush(wx.Brush(GOUD_LICHT))
+			gc.SetBrush(wx.Brush(wx.WHITE))
 			gc.DrawRectangle(tx - 4, ty, 3, 32)
 			gc.SetFont(lettertype(8.5, schuin=True), tekstkleur)
 			gc.DrawText(_afkappen(gc, antw, bb - 34), tx + 4, ty + 8)
@@ -617,12 +769,12 @@ def zet_bol(k, kleur=None, symbool=None):
 		zet_naam(k, k._naam)
 
 
-def bitmap_tab(tekst, actief, hoogte=30):
-	"""Tabje (zoals 'Chats' en 'Oproepen' bovenaan) als plaatje."""
+def bitmap_tab(tekst, actief, hoogte=34):
+	"""Filterknopje als pilletje (Alle, Ongelezen, Favorieten, Groepen), zoals in WhatsApp."""
 	dc0 = wx.MemoryDC(wx.Bitmap(1, 1))
-	dc0.SetFont(lettertype(10, vet=True))
+	dc0.SetFont(lettertype(11, vet=True))
 	tw, th = dc0.GetTextExtent(tekst)
-	w = tw + 32
+	w = tw + 30
 	bmp = wx.Bitmap(w, hoogte, 32)
 	bmp.UseAlpha()
 	dc = wx.MemoryDC(bmp)
@@ -630,10 +782,10 @@ def bitmap_tab(tekst, actief, hoogte=30):
 	dc.Clear()
 	gc = wx.GraphicsContext.Create(dc)
 	if gc:
-		gc.SetPen(wx.Pen(GOUD, 2))
-		gc.SetBrush(wx.Brush(GOUD) if actief else wx.Brush(wx.Colour(255, 255, 255, 12)))
+		gc.SetPen(wx.Pen(ACCENT, 1) if actief else wx.Pen(wx.Colour(255, 255, 255, 40), 1))
+		gc.SetBrush(wx.Brush(ACCENT if actief else wx.Colour(255, 255, 255, 22)))
 		gc.DrawRoundedRectangle(1, 1, w - 2, hoogte - 2, (hoogte - 2) / 2)
-		gc.SetFont(lettertype(10, vet=True), KAART if actief else TEKST)
+		gc.SetFont(lettertype(11, vet=True), wx.Colour(15, 15, 15) if actief else wx.Colour(225, 215, 218))
 		gc.DrawText(tekst, (w - tw) / 2, (hoogte - th) / 2)
 	dc.SelectObject(wx.NullBitmap)
 	return bmp
@@ -670,3 +822,342 @@ def donker_veld(ctrl):
 		ctrl.SetForegroundColour(TEKST)
 	except Exception:
 		pass
+
+
+# ---------- extra symbolen ----------
+def sym_chats(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.22, s * 0.24, s * 0.56, s * 0.40, s * 0.16)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.34, s * 0.62)
+	p.AddLineToPoint(s * 0.28, s * 0.78)
+	p.AddLineToPoint(s * 0.48, s * 0.64)
+	gc.StrokePath(p)
+
+
+def sym_telefoon(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.08))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.32, s * 0.24)
+	p.AddCurveToPoint(s * 0.18, s * 0.46, s * 0.52, s * 0.82, s * 0.74, s * 0.68)
+	gc.StrokePath(p)
+	gc.StrokeLine(s * 0.28, s * 0.24, s * 0.38, s * 0.36)
+	gc.StrokeLine(s * 0.74, s * 0.68, s * 0.62, s * 0.60)
+
+
+def sym_tandwiel(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawEllipse(s * 0.36, s * 0.36, s * 0.28, s * 0.28)
+	for n in range(8):
+		a = n * math.pi / 4
+		gc.StrokeLine(s * 0.5 + math.cos(a) * s * 0.18, s * 0.5 + math.sin(a) * s * 0.18,
+		              s * 0.5 + math.cos(a) * s * 0.28, s * 0.5 + math.sin(a) * s * 0.28)
+
+
+def sym_persoon(gc, s, kleur):
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	gc.DrawEllipse(s * 0.40, s * 0.24, s * 0.20, s * 0.20)
+	p = gc.CreatePath()
+	p.AddArc(s * 0.5, s * 0.70, s * 0.20, math.pi, 0, True)
+	p.CloseSubpath()
+	gc.FillPath(p)
+
+
+def sym_verbod(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawEllipse(s * 0.28, s * 0.28, s * 0.44, s * 0.44)
+	gc.StrokeLine(s * 0.36, s * 0.36, s * 0.64, s * 0.64)
+
+
+# ---------- balk onderaan (Chats, Oproepen, Instellingen) ----------
+BALK = wx.Colour(30, 30, 34)
+
+
+def bitmap_nav(tekst, symbool, actief, teller=0, breedte=96, hoogte=58):
+	bmp = wx.Bitmap(breedte, hoogte, 32)
+	bmp.UseAlpha()
+	dc = wx.MemoryDC(bmp)
+	dc.SetBackground(wx.Brush(BALK))
+	dc.Clear()
+	gc = wx.GraphicsContext.Create(dc)
+	if gc:
+		if actief:
+			gc.SetPen(wx.TRANSPARENT_PEN)
+			gc.SetBrush(wx.Brush(wx.Colour(62, 62, 70)))
+			gc.DrawRoundedRectangle(4, 3, breedte - 8, hoogte - 6, (hoogte - 6) / 2)
+		s = 30.0
+		gc.PushState()
+		gc.Translate((breedte - s) / 2, 4)
+		symbool(gc, s, wx.WHITE if actief else wx.Colour(215, 215, 220))
+		gc.PopState()
+		gc.SetFont(lettertype(9, vet=actief), wx.WHITE if actief else wx.Colour(215, 215, 220))
+		tw, th = gc.GetTextExtent(tekst)
+		gc.DrawText(tekst, (breedte - tw) / 2, hoogte - th - 5)
+		if teller:
+			t = str(teller) if teller < 1000 else "999+"
+			gc.SetFont(lettertype(8, vet=True), wx.Colour(10, 10, 10))
+			bt, bh = gc.GetTextExtent(t)
+			bw = max(18, bt + 10)
+			gc.SetPen(wx.Pen(BALK, 2))
+			gc.SetBrush(wx.Brush(ACCENT))
+			bx = breedte / 2 + 4
+			gc.DrawRoundedRectangle(bx, 2, bw, 18, 9)
+			gc.DrawText(t, bx + (bw - bt) / 2, 2 + (18 - bh) / 2)
+	dc.SelectObject(wx.NullBitmap)
+	return bmp
+
+
+def maak_balk(parent):
+	"""Afgeronde donkere balk; de knoppen komen erop."""
+	balk = wx.Panel(parent, style=wx.TAB_TRAVERSAL)
+	balk.SetBackgroundColour(BALK)
+	balk.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+
+	def teken(event):
+		dc = wx.AutoBufferedPaintDC(balk)
+		try:
+			dc.SetBackground(wx.Brush(parent.GetBackgroundColour()))
+			dc.Clear()
+			gc = wx.GraphicsContext.Create(dc)
+			w, h = balk.GetClientSize()
+			if gc and w > 0 and h > 0:
+				gc.SetPen(wx.Pen(wx.Colour(255, 255, 255, 30), 1))
+				gc.SetBrush(wx.Brush(BALK))
+				gc.DrawRoundedRectangle(0.5, 0.5, w - 1, h - 1, min(h / 2, 30))
+		except Exception:
+			pass
+	balk.Bind(wx.EVT_PAINT, teken)
+	return balk
+
+
+def nav_knop(parent, tekst, symbool, functie):
+	k = StilleKnop(parent, tekst, style=wx.BU_NOTEXT | wx.BORDER_NONE | wx.BU_EXACTFIT)
+	k.SetBackgroundColour(BALK)
+	k._nav = (tekst, symbool)
+	zet_nav(k, False)
+	k.Bind(wx.EVT_BUTTON, functie)
+	return k
+
+
+def zet_nav(k, actief, teller=0):
+	tekst, symbool = k._nav
+	staat = (actief, teller)
+	if getattr(k, "_nav_staat", None) == staat:
+		return
+	k._nav_staat = staat
+	schoon = tekst.replace("&", "")
+	try:
+		k.SetBitmap(bitmap_nav(schoon, symbool, actief, teller))
+		k.SetBitmapCurrent(bitmap_nav(schoon, symbool, True, teller))
+	except Exception:
+		pass
+	naam = tekst
+	if teller:
+		naam += ", %d" % teller
+	if actief:
+		naam += " (" + GEKOZEN + ")"
+	zet_naam(k, naam)
+
+
+# ---------- brede knoppen voor de instellingen ----------
+def bitmap_rij(tekst, symbool, kleur, breedte=420, hoogte=56):
+	bmp = wx.Bitmap(breedte, hoogte, 32)
+	bmp.UseAlpha()
+	dc = wx.MemoryDC(bmp)
+	dc.SetBackground(wx.Brush(wx.Colour(0, 0, 0, 0)))
+	dc.Clear()
+	gc = wx.GraphicsContext.Create(dc)
+	if gc:
+		gc.SetPen(wx.Pen(wx.Colour(255, 255, 255, 30), 1))
+		gc.SetBrush(wx.Brush(wx.Colour(255, 255, 255, 20)))
+		gc.DrawRoundedRectangle(1, 1, breedte - 2, hoogte - 2, 14)
+		s = 38.0
+		gc.SetPen(wx.TRANSPARENT_PEN)
+		gc.SetBrush(wx.Brush(kleur))
+		gc.DrawEllipse(10, (hoogte - s) / 2, s, s)
+		gc.PushState()
+		gc.Translate(10, (hoogte - s) / 2)
+		symbool(gc, s, wx.WHITE)
+		gc.PopState()
+		gc.SetFont(lettertype(12, vet=True), wx.WHITE)
+		tw, th = gc.GetTextExtent(tekst)
+		gc.DrawText(tekst, 10 + s + 14, (hoogte - th) / 2)
+	dc.SelectObject(wx.NullBitmap)
+	return bmp
+
+
+def rij_knop(parent, tekst, symbool, kleur, functie):
+	k = StilleKnop(parent, tekst, style=wx.BU_NOTEXT | wx.BORDER_NONE | wx.BU_EXACTFIT)
+	k.SetBackgroundColour(parent.GetBackgroundColour())
+	zet_rij(k, tekst, symbool, kleur)
+	k.Bind(wx.EVT_BUTTON, functie)
+	return k
+
+
+def zet_rij(k, tekst, symbool=None, kleur=None):
+	oud = getattr(k, "_rij", (tekst, symbool, kleur))
+	symbool = symbool or oud[1]
+	kleur = kleur or oud[2]
+	k._rij = (tekst, symbool, kleur)
+	schoon = tekst.replace("&", "")
+	try:
+		k.SetBitmap(bitmap_rij(schoon, symbool, kleur))
+		k.SetBitmapCurrent(bitmap_rij(schoon, symbool, kleur.ChangeLightness(120)))
+		k.SetBitmapFocus(bitmap_rij(schoon, symbool, kleur.ChangeLightness(130)))
+	except Exception:
+		pass
+	zet_naam(k, tekst)
+
+
+def bitmap_avatar(grootte, naam, soort="persoon", letters="", foto=None, achtergrond=None):
+	"""Groot rond profielplaatje (voor het profiel en de instellingen)."""
+	bmp = wx.Bitmap(grootte, grootte, 32)
+	bmp.UseAlpha()
+	dc = wx.MemoryDC(bmp)
+	dc.SetBackground(wx.Brush(achtergrond or wx.Colour(0, 0, 0, 0)))
+	dc.Clear()
+	gc = wx.GraphicsContext.Create(dc)
+	if gc:
+		teken_avatar(gc, grootte / 2.0, grootte / 2.0, grootte / 2.0 - 1, naam, soort, letters, foto)
+	dc.SelectObject(wx.NullBitmap)
+	return bmp
+
+
+def bitmap_zilver(tekst, grootte=20, achtergrond=None):
+	"""Tekst in glimmend zilver (de naam van de app)."""
+	dc0 = wx.MemoryDC(wx.Bitmap(1, 1))
+	dc0.SetFont(lettertype(grootte, vet=True))
+	tw, th = dc0.GetTextExtent(tekst)
+	w, h = tw + 8, th + 6
+	bmp = wx.Bitmap(w, h, 32)
+	bmp.UseAlpha()
+	dc = wx.MemoryDC(bmp)
+	dc.SetBackground(wx.Brush(achtergrond or wx.Colour(0, 0, 0, 0)))
+	dc.Clear()
+	gc = wx.GraphicsContext.Create(dc)
+	if gc:
+		# Zachte schaduw, daarna zilver: van boven licht naar onder donker, met een glansstreep in het midden
+		gc.SetFont(lettertype(grootte, vet=True), wx.Colour(0, 0, 0, 120))
+		gc.DrawText(tekst, 5, 4)
+		lagen = 8
+		for i in range(lagen):
+			f_i = i / float(lagen - 1)
+			g = int(250 - 95 * f_i + (45 if 0.35 < f_i < 0.6 else 0))
+			gc.Clip(0, 3 + th * i / lagen, w, th / lagen + 1)
+			gc.SetFont(lettertype(grootte, vet=True), wx.Colour(min(255, g), min(255, g + 3), min(255, g + 8)))
+			gc.DrawText(tekst, 4, 3)
+			gc.ResetClip()
+	dc.SelectObject(wx.NullBitmap)
+	return bmp
+
+
+# ---------- nog meer symbolen ----------
+def sym_ster(gc, s, kleur):
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	p = gc.CreatePath()
+	for i in range(10):
+		a = -math.pi / 2 + i * math.pi / 5
+		rr = s * (0.26 if i % 2 == 0 else 0.11)
+		x, y = s * 0.5 + math.cos(a) * rr, s * 0.52 + math.sin(a) * rr
+		if i == 0:
+			p.MoveToPoint(x, y)
+		else:
+			p.AddLineToPoint(x, y)
+	p.CloseSubpath()
+	gc.FillPath(p)
+
+
+def sym_potlood(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(3, int(s * 0.09))))
+	gc.StrokeLine(s * 0.32, s * 0.68, s * 0.66, s * 0.34)
+	gc.SetPen(wx.Pen(kleur, max(1, int(s * 0.04))))
+	gc.StrokeLine(s * 0.28, s * 0.72, s * 0.34, s * 0.70)
+
+
+def sym_prullenbak(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.StrokeLine(s * 0.30, s * 0.32, s * 0.70, s * 0.32)
+	gc.StrokeLine(s * 0.44, s * 0.26, s * 0.56, s * 0.26)
+	gc.DrawRoundedRectangle(s * 0.35, s * 0.36, s * 0.30, s * 0.36, s * 0.05)
+
+
+def sym_punaise(gc, s, kleur):
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.DrawEllipse(s * 0.38, s * 0.24, s * 0.24, s * 0.24)
+	gc.StrokeLine(s * 0.5, s * 0.48, s * 0.5, s * 0.76)
+
+
+def sym_deur(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRectangle(s * 0.30, s * 0.26, s * 0.26, s * 0.48)
+	gc.StrokeLine(s * 0.50, s * 0.5, s * 0.74, s * 0.5)
+	gc.StrokeLine(s * 0.74, s * 0.5, s * 0.66, s * 0.42)
+	gc.StrokeLine(s * 0.74, s * 0.5, s * 0.66, s * 0.58)
+
+
+def sym_media(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.24, s * 0.28, s * 0.52, s * 0.44, s * 0.06)
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.28, s * 0.68)
+	p.AddLineToPoint(s * 0.44, s * 0.48)
+	p.AddLineToPoint(s * 0.56, s * 0.60)
+	p.AddLineToPoint(s * 0.62, s * 0.54)
+	p.AddLineToPoint(s * 0.72, s * 0.68)
+	p.CloseSubpath()
+	gc.FillPath(p)
+	gc.DrawEllipse(s * 0.58, s * 0.34, s * 0.08, s * 0.08)
+
+
+def sym_camera(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.24, s * 0.34, s * 0.52, s * 0.36, s * 0.08)
+	gc.DrawEllipse(s * 0.40, s * 0.40, s * 0.20, s * 0.20)
+	gc.StrokeLine(s * 0.40, s * 0.34, s * 0.44, s * 0.27)
+	gc.StrokeLine(s * 0.44, s * 0.27, s * 0.56, s * 0.27)
+	gc.StrokeLine(s * 0.56, s * 0.27, s * 0.60, s * 0.34)
+
+
+def sym_info(gc, s, kleur):
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	gc.DrawEllipse(s * 0.455, s * 0.26, s * 0.09, s * 0.09)
+	gc.DrawRoundedRectangle(s * 0.46, s * 0.40, s * 0.08, s * 0.34, s * 0.03)
+
+
+def sym_oog(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.22, s * 0.5)
+	p.AddQuadCurveToPoint(s * 0.5, s * 0.22, s * 0.78, s * 0.5)
+	p.AddQuadCurveToPoint(s * 0.5, s * 0.78, s * 0.22, s * 0.5)
+	gc.StrokePath(p)
+	gc.SetBrush(wx.Brush(kleur))
+	gc.DrawEllipse(s * 0.43, s * 0.43, s * 0.14, s * 0.14)
+
+
+def sym_persoon_plus(gc, s, kleur):
+	sym_persoon(gc, s * 0.9, kleur)
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.StrokeLine(s * 0.70, s * 0.58, s * 0.70, s * 0.78)
+	gc.StrokeLine(s * 0.60, s * 0.68, s * 0.80, s * 0.68)
+
+
+def sym_persoon_min(gc, s, kleur):
+	sym_persoon(gc, s * 0.9, kleur)
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
+	gc.StrokeLine(s * 0.60, s * 0.68, s * 0.80, s * 0.68)
