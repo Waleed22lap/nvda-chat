@@ -29,7 +29,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSIE = "15"
+VERSIE = "16"
 MAP = os.path.dirname(os.path.abspath(__file__))
 BESTANDEN_MAP = os.path.join(MAP, "bestanden_opslag")
 ADDON_BESTAND = os.path.join(MAP, "nvdaChat.nvda-addon")
@@ -1064,6 +1064,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.verwijderen(nk, data)
                 if pad == "/groepsgesprek":
                     return self.groepsgesprek_starten(nk, data)
+                if pad == "/gesprek_toevoegen":
+                    return self.gesprek_toevoegen(nk, data)
                 if pad == "/contact":
                     return self.contact(nk, data)
                 if pad == "/blokkeer":
@@ -1342,6 +1344,54 @@ class Handler(BaseHTTPRequestHandler):
                                             "van": namen.get(nk, nk)})
             info_bericht(nk, "groep:" + gid, "%s is een groepsgesprek begonnen", namen.get(nk, nk))
         self.stuur_json(200, {"ok": True, "deelnemers": groepsgesprek_deelnemers(gid)})
+
+    def gesprek_toevoegen(self, nk, data):
+        """Iemand toevoegen aan een lopend gesprek. Een gesprek met twee wordt dan een groepsgesprek."""
+        doel = (data.get("naam") or "").strip().lower()
+        if doel not in namen or doel == nk:
+            raise Fout(404, "Deze persoon bestaat niet")
+        if geblokkeerd(doel, nk) or geblokkeerd(nk, doel):
+            raise Fout(403, "%s is niet bereikbaar", namen[doel])
+        if not is_bereikbaar(doel):
+            raise Fout(404, "%s is niet online", namen[doel])
+        if doel in niet_storen:
+            raise Fout(409, "%s wil niet gestoord worden", namen[doel])
+        gid = (data.get("groep") or "").strip()
+        if gid:
+            # Al een groepsgesprek: lid maken (als dat nog niet zo is) en laten overgaan
+            g = groepen.get(gid)
+            if not g or nk not in g["leden"] or gid not in groepsgesprekken:
+                raise Fout(404, "Dit gesprek bestaat niet meer")
+            if doel in groepsgesprekken[gid]["deelnemers"]:
+                raise Fout(409, "%s doet al mee", namen[doel])
+            if doel not in g["leden"]:
+                self._voeg_lid_toe(gid, doel)
+                info_bericht(nk, "groep:" + gid, "%s heeft %s toegevoegd", namen[nk], namen[doel])
+            stuur_gebeurtenis(doel, {"soort": "groepsoproep", "groep": gid, "groep_naam": g["naam"], "van": namen[nk]})
+            return self.stuur_json(200, {"ok": True, "groep": gid})
+        oud = gesprekken.get(data.get("gesprek_id") or "")
+        if not oud or nk not in (oud["beller"], oud["gebelde"]) or oud["status"] != "actief":
+            raise Fout(404, "Dit gesprek bestaat niet meer")
+        ander = oud["gebelde"] if nk == oud["beller"] else oud["beller"]
+        if doel == ander:
+            raise Fout(409, "%s doet al mee", namen[doel])
+        naam = ("Gesprek: " + ", ".join(namen[x] for x in (nk, ander, doel)))[:50]
+        gid = secrets.token_urlsafe(8)
+        db.uitvoeren("INSERT INTO groepen (id, naam, eigenaar, aangemaakt) VALUES (?, ?, ?, ?)", (gid, naam, nk, int(nu())))
+        groepen[gid] = {"naam": naam, "eigenaar": nk, "leden": set()}
+        for lid in (nk, ander, doel):
+            self._voeg_lid_toe(gid, lid)
+        groepsgesprekken[gid] = {"deelnemers": {}, "nummers": {}, "tijd": nu(), "door": nk, "volgend": 0}
+        info_bericht(nk, "groep:" + gid, "%s heeft %s aan het gesprek toegevoegd", namen[nk], namen[doel])
+        # De twee die al bellen gaan samen over naar het groepsgesprek; de nieuwe persoon wordt gebeld
+        for x in (nk, ander):
+            stuur_gebeurtenis(x, {"soort": "naar_groep", "groep": gid, "groep_naam": naam, "gesprek_id": data.get("gesprek_id")})
+        stuur_gebeurtenis(doel, {"soort": "groepsoproep", "groep": gid, "groep_naam": naam, "van": namen[nk]})
+        oud["status"] = "klaar"
+        oud["tijd"] = nu()
+        for v in list(oud["verbindingen"].values()):
+            v.sluit()
+        return self.stuur_json(200, {"ok": True, "groep": gid, "groep_naam": naam})
 
     def contact(self, nk, data):
         doel = (data.get("naam") or "").strip().lower()
