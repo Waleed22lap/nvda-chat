@@ -24,7 +24,9 @@ TEKST = wx.Colour(240, 240, 245)
 GRIJS = wx.Colour(160, 160, 175)
 GROEN = wx.Colour(37, 211, 102)       # accent zoals WhatsApp
 GROEN_DONKER = wx.Colour(16, 70, 40)
-ACCENT = wx.Colour(255, 255, 255)      # wit: gekozen knopjes, tellers en ongelezen (was groen)
+ACCENT = wx.Colour(255, 255, 255)      # wit: gekozen filterknopjes
+TELLER = wx.Colour(40, 100, 240)       # blauw zoals de verstuurknop: bolletjes met ongelezen, online
+GELEZEN = wx.Colour(110, 215, 255)     # lichtblauwe vinkjes: gelezen
 LED = (40, 140, 255)                   # blauw licht rond het scherm
 LED_ROOD = (235, 30, 50)
 LED_GEEL = (255, 200, 0)
@@ -428,12 +430,12 @@ class ChatLijstWeergave(_Weergave):
 		teken_avatar(gc, cx, cy, r, naam, soort, it.get("letters", ""), it.get("foto"))
 		if it.get("online"):
 			gc.SetPen(wx.Pen(wx.Colour(20, 0, 4), 2))
-			gc.SetBrush(wx.Brush(ACCENT))
+			gc.SetBrush(wx.Brush(TELLER))
 			gc.DrawEllipse(cx + r * 0.5, cy + r * 0.5, 14, 14)
 		x = cx + r + 14
 		ongelezen = it.get("ongelezen")
 		# Tijd rechtsboven (groen als er iets ongelezen is)
-		gc.SetFont(lettertype(10, vet=bool(ongelezen)), ACCENT if ongelezen else wx.Colour(235, 235, 235))
+		gc.SetFont(lettertype(10, vet=bool(ongelezen)), wx.Colour(90, 150, 255) if ongelezen else wx.Colour(235, 235, 235))
 		tijd = it.get("tijd", "")
 		tijd_b = gc.GetTextExtent(tijd)[0]
 		gc.DrawText(tijd, w - 18 - tijd_b, top + 15)
@@ -444,11 +446,11 @@ class ChatLijstWeergave(_Weergave):
 		rechts = 18
 		if ongelezen:
 			teller = str(ongelezen)
-			gc.SetFont(lettertype(9.5, vet=True), wx.Colour(10, 10, 10))
+			gc.SetFont(lettertype(9.5, vet=True), wx.WHITE)
 			bt, bh = gc.GetTextExtent(teller)
 			bw = max(24, bt + 12)
 			gc.SetPen(wx.TRANSPARENT_PEN)
-			gc.SetBrush(wx.Brush(ACCENT))
+			gc.SetBrush(wx.Brush(TELLER))
 			gc.DrawRoundedRectangle(w - 18 - bw, top + 42, bw, 22, 11)
 			gc.DrawText(teller, w - 18 - bw + (bw - bt) / 2, top + 42 + (22 - bh) / 2)
 			rechts += bw + 8
@@ -456,8 +458,26 @@ class ChatLijstWeergave(_Weergave):
 			gc.SetBrush(wx.Brush(GRIJS))
 			gc.DrawEllipse(w - rechts - 10, top + 49, 8, 8)
 			rechts += 16
+		vx = x
+		vinkjes = it.get("vinkjes")
+		if vinkjes:
+			gc.SetPen(wx.Pen(GELEZEN if vinkjes == "gelezen" else wx.Colour(170, 170, 175), 2))
+			for dx in ((0, 6) if vinkjes != "verstuurd" else (0,)):
+				gc.StrokeLine(vx + dx, top + 52, vx + dx + 4, top + 56)
+				gc.StrokeLine(vx + dx + 4, top + 56, vx + dx + 11, top + 47)
+			vx += 24 if vinkjes != "verstuurd" else 17
+		icoon = it.get("icoon")
+		sym = {"oproep": sym_telefoon, "oproep_gemist": sym_telefoon, "spraak": sym_microfoon, "foto": sym_camera,
+		       "video": sym_video, "document": sym_document, "bestand": sym_paperclip, "link": sym_link}.get(icoon)
+		if sym:
+			s_ = 22.0
+			gc.PushState()
+			gc.Translate(vx - 3, top + 40)
+			sym(gc, s_, wx.Colour(235, 70, 80) if icoon == "oproep_gemist" else wx.Colour(200, 200, 205))
+			gc.PopState()
+			vx += 20
 		gc.SetFont(lettertype(10.5), wx.Colour(235, 235, 235))
-		gc.DrawText(_afkappen(gc, it.get("voorbeeld", ""), w - x - rechts), x, top + 43)
+		gc.DrawText(_afkappen(gc, it.get("voorbeeld", ""), w - vx - rechts), vx, top + 43)
 		# Dunne lijn tussen de chats
 		gc.SetPen(wx.Pen(wx.Colour(255, 255, 255, 22), 1))
 		gc.StrokeLine(x, top + h - 1, w - 12, top + h - 1)
@@ -585,11 +605,18 @@ class BerichtenWeergave(_Weergave):
 		if not midden:
 			onder = self.tijd_van(b)
 			status = self.status_van(b) if eigen else ""
+			gc.SetFont(lettertype(8), wx.Colour(215, 225, 250) if eigen else GRIJS)
 			if status:
-				onder += "  " + status
-			gc.SetFont(lettertype(8), wx.Colour(200, 215, 245) if eigen else GRIJS)
-			ow = gc.GetTextExtent(onder)[0]
-			gc.DrawText(onder, x + bb - 12 - ow, top + bh - 20)
+				# Vinkjes zoals WhatsApp: lichtblauw als het gelezen is
+				gc.SetFont(lettertype(8.5, vet=True), GELEZEN if b.get("gelezen") else wx.Colour(215, 225, 250))
+				sw = gc.GetTextExtent(status)[0]
+				gc.DrawText(status, x + bb - 12 - sw, top + bh - 20)
+				gc.SetFont(lettertype(8), wx.Colour(215, 225, 250))
+				ow = gc.GetTextExtent(onder)[0]
+				gc.DrawText(onder, x + bb - 12 - sw - 8 - ow, top + bh - 20)
+			else:
+				ow = gc.GetTextExtent(onder)[0]
+				gc.DrawText(onder, x + bb - 12 - ow, top + bh - 20)
 
 
 def bitmap_bol(grootte, kleur, teken_symbool=None, symbool_kleur=wx.WHITE):
@@ -900,11 +927,11 @@ def bitmap_nav(tekst, symbool, actief, teller=0, breedte=96, hoogte=58):
 		gc.DrawText(tekst, (breedte - tw) / 2, hoogte - th - 5)
 		if teller:
 			t = str(teller) if teller < 1000 else "999+"
-			gc.SetFont(lettertype(8, vet=True), wx.Colour(10, 10, 10))
+			gc.SetFont(lettertype(8, vet=True), wx.WHITE)
 			bt, bh = gc.GetTextExtent(t)
 			bw = max(18, bt + 10)
 			gc.SetPen(wx.Pen(BALK, 2))
-			gc.SetBrush(wx.Brush(ACCENT))
+			gc.SetBrush(wx.Brush(TELLER))
 			bx = breedte / 2 + 4
 			gc.DrawRoundedRectangle(bx, 2, bw, 18, 9)
 			gc.DrawText(t, bx + (bw - bt) / 2, 2 + (18 - bh) / 2)
@@ -1161,3 +1188,33 @@ def sym_persoon_min(gc, s, kleur):
 	sym_persoon(gc, s * 0.9, kleur)
 	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.06))))
 	gc.StrokeLine(s * 0.60, s * 0.68, s * 0.80, s * 0.68)
+
+
+def sym_video(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.20, s * 0.32, s * 0.40, s * 0.36, s * 0.06)
+	gc.SetBrush(wx.Brush(kleur))
+	gc.SetPen(wx.TRANSPARENT_PEN)
+	p = gc.CreatePath()
+	p.MoveToPoint(s * 0.62, s * 0.46)
+	p.AddLineToPoint(s * 0.80, s * 0.34)
+	p.AddLineToPoint(s * 0.80, s * 0.66)
+	p.AddLineToPoint(s * 0.62, s * 0.54)
+	p.CloseSubpath()
+	gc.FillPath(p)
+
+
+def sym_document(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.30, s * 0.22, s * 0.40, s * 0.56, s * 0.05)
+	for y in (0.40, 0.52, 0.64):
+		gc.StrokeLine(s * 0.38, s * y, s * 0.62, s * y)
+
+
+def sym_link(gc, s, kleur):
+	gc.SetPen(wx.Pen(kleur, max(2, int(s * 0.07))))
+	gc.SetBrush(wx.TRANSPARENT_BRUSH)
+	gc.DrawRoundedRectangle(s * 0.20, s * 0.40, s * 0.34, s * 0.20, s * 0.10)
+	gc.DrawRoundedRectangle(s * 0.46, s * 0.40, s * 0.34, s * 0.20, s * 0.10)

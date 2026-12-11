@@ -210,6 +210,27 @@ def _antwoord_staart(b):
 	return (". " + info) if info else ""
 
 
+def voorbeeld_icoon(b):
+	"""Pictogram voor het laatste bericht in de chatlijst (telefoon, microfoon, foto, video...)."""
+	soort = b.get("soort")
+	if soort == "oproep":
+		return "oproep_gemist" if b.get("oproep") in ("gemist", "niet_opgenomen") and b.get("richting") == "in" else "oproep"
+	if soort == "spraak":
+		return "spraak"
+	if soort == "bestand":
+		naam = (b.get("tekst") or "").lower()
+		if naam.endswith((".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic")):
+			return "foto"
+		if naam.endswith((".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".3gp", ".wmv")):
+			return "video"
+		if naam.endswith((".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".csv")):
+			return "document"
+		return "bestand"
+	if soort == "bericht" and ("http://" in (b.get("tekst") or "") or "https://" in (b.get("tekst") or "")):
+		return "link"
+	return None
+
+
 def chat_soort(sleutel):
 	if sleutel == "*":
 		return "iedereen"
@@ -812,6 +833,8 @@ class ChatVenster(wx.Dialog):
 			self.Thaw()
 		self.Refresh(False)
 		self._overgang = self.iconen.Vervagen(self, stappen=5, vanaf=150)  # zachte overgang
+		if self.huidige:
+			wx.CallAfter(self.plugin.chat_bekeken, self.huidige)  # nu pas gelezen
 
 	def open_chat(self, naar_invoer=False):
 		"""Enter op een chat in het hoofdscherm: het chatscherm openen."""
@@ -903,7 +926,7 @@ class ChatVenster(wx.Dialog):
 		event.Skip()
 
 	def is_open(self, sleutel):
-		return self.huidige == sleutel and self.IsActive()
+		return self.huidige == sleutel and self.IsActive() and self.pagina == "chat"
 
 	# ---- acties op één bericht ----
 	def gekozen_bericht(self):
@@ -3700,11 +3723,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				delen.append(_("%d ongelezen") % c["ongelezen"])
 			berichten = c.get("berichten") or []
 			voorbeeld, tijd = "", ""
+			icoon, vinkjes = None, None
 			if berichten:
 				laatste = berichten[-1]
 				voorbeeld = (_("ik") + ": " if laatste.get("eigen") else "") + inhoud_tekst(laatste)[:60]
 				delen.append(voorbeeld)
 				tijd = tijd_tekst(laatste.get("tijd"))
+				icoon = voorbeeld_icoon(laatste)
+				if laatste.get("eigen") and laatste.get("soort") in ("bericht", "bestand", "spraak"):
+					vinkjes = "gelezen" if laatste.get("gelezen") else ("ontvangen" if laatste.get("ontvangen") else "verstuurd")
+					voorbeeld = inhoud_tekst(laatste)[:60]  # zoals WhatsApp: vinkjes in plaats van "ik:"
 			elif soort == "groep":
 				voorbeeld = _("Groep")
 			elif soort == "apparaten":
@@ -3718,6 +3746,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"online": soort == "persoon" and s in self.online, "vast": s in vast,
 				"letters": {"*": "NC", "apparaten": "PC"}.get(s, ""),
 				"foto": self.profielen.get(s, {}).get("foto_bytes"),
+				"icoon": icoon, "vinkjes": vinkjes,
 				"sleutel": s, "naam": naam, "tekst": ", ".join(delen),
 				# Vastgemaakte chats bovenaan (in volgorde van vastmaken), daarna de meest recente chat eerst
 				"volgorde": (vast.index(s) if s in vast else len(vast), -(c.get("laatst") or 0), naam.lower()),
@@ -3726,7 +3755,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		return items
 
 	def chat_bekeken(self, sleutel):
-		if not self.opslag or not self.venster or not self.venster.IsActive():
+		# Alleen als je de chat echt open hebt (het chatscherm, niet alleen gekozen in de lijst):
+		# anders blijft het ongelezen en ziet de ander geen blauwe vinkjes.
+		v = self.venster
+		if not self.opslag or not v or not v.IsActive() or v.huidige != sleutel or getattr(v, "pagina", "chat") != "chat":
 			return
 		c = self.opslag.chats.get(sleutel)
 		if not c:
