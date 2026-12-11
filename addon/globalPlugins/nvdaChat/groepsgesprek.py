@@ -60,30 +60,53 @@ class GroepsgesprekVenster(GesprekVenster):
 		self.gedempt_door = set()
 		self.delen_door = set()
 
+		self.scherm_deler = None
+		self.scherm_kijker = None
+		from . import weergave as wg
+		self.wg = wg
+		self.SetBackgroundColour(wx.Colour(24, 24, 28))
+		self.SetForegroundColour(wx.WHITE)
 		hoofd = wx.BoxSizer(wx.VERTICAL)
-		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
-		self.statusveld = helper.addLabeledControl(
-			_("Status"), wx.TextCtrl, style=wx.TE_READONLY | wx.TE_MULTILINE, size=(400, 60))
-		self.lijst = helper.addLabeledControl(_("De&elnemers"), wx.ListBox, choices=[])
-		self.lijst.SetMinSize((400, 120))
-		knoppen = guiHelper.ButtonHelper(wx.HORIZONTAL)
-		self.knop_opnemen = knoppen.addButton(self, label=_("&Meedoen"))
-		self.knop_opnemen.Bind(wx.EVT_BUTTON, self.bij_opnemen)
-		self.knop_weigeren = knoppen.addButton(self, label=_("&Weigeren"))
-		self.knop_weigeren.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
-		self.knop_dempen = knoppen.addButton(self, label=_("Microfoon &dempen"))
-		self.knop_dempen.Bind(wx.EVT_BUTTON, self.bij_dempen)
-		self.knop_delen = knoppen.addButton(self, label=_("&Geluid van je computer delen"))
-		self.knop_delen.Bind(wx.EVT_BUTTON, self.bij_delen)
-		self.knop_mic = knoppen.addButton(self, label=_("Microfoon &kiezen..."))
-		self.knop_mic.Bind(wx.EVT_BUTTON, self.bij_mic_kiezen)
+
+		def label(tekst):
+			lb = wx.StaticText(self, label=tekst)
+			lb.SetMinSize((0, 0))
+			lb.SetMaxSize((0, 0))
+			return lb
+
+		lb1 = label(_("Status"))
+		self.statusveld = wx.TextCtrl(self, style=wx.TE_READONLY | wx.TE_MULTILINE | wx.BORDER_NONE, size=(440, 64))
+		lb2 = label(_("De&elnemers"))
+		self.lijst = wx.ListBox(self, choices=[])
+		self.lijst.SetMinSize((440, 120))
+		for w in (self.statusveld, self.lijst):
+			w.SetBackgroundColour(wx.Colour(24, 24, 28))
+			w.SetForegroundColour(wx.WHITE)
+			w.SetFont(wg.lettertype(11))
+		GROEN, ROOD, BLAUW, GRIJS = wx.Colour(37, 190, 90), wx.Colour(220, 40, 50), wx.Colour(40, 100, 240), wx.Colour(70, 70, 78)
+
+		def knop(tekst, functie, kleur, symbool, grootte=56):
+			return wg.ronde_knop(self, tekst, functie, kleur, symbool, grootte)
+
+		self.knop_opnemen = knop(_("&Meedoen"), self.bij_opnemen, GROEN, wg.sym_bellen, 64)
+		self.knop_weigeren = knop(_("&Weigeren"), lambda e: self.ophangen(), ROOD, wg.sym_ophangen, 64)
+		self.knop_dempen = knop(_("Microfoon &dempen"), self.bij_dempen, GRIJS, wg.sym_microfoon)
+		self.knop_delen = knop(_("&Geluid van je computer delen"), self.bij_delen, GRIJS, wg.sym_luidspreker)
+		self.knop_toevoegen = knop(_("&Persoon toevoegen aan het gesprek..."), lambda e: self.bij_toevoegen(), BLAUW, wg.sym_persoon_plus)
+		self.knop_mic = knop(_("Microfoon &kiezen..."), self.bij_mic_kiezen, GRIJS, wg.sym_tandwiel, 44)
 		self._mics = []
 		self._apparaat_sleutel = None
 		self._wisselen = False
-		self.knop_ophangen = knoppen.addButton(self, label=_("&Verlaten"))
-		self.knop_ophangen.Bind(wx.EVT_BUTTON, lambda e: self.ophangen())
-		helper.addItem(knoppen)
-		hoofd.Add(helper.sizer, border=guiHelper.BORDER_FOR_DIALOGS, flag=wx.ALL)
+		self.knop_ophangen = knop(_("&Verlaten"), lambda e: self.ophangen(), ROOD, wg.sym_ophangen, 64)
+		rij = wx.BoxSizer(wx.HORIZONTAL)
+		for k in (self.knop_opnemen, self.knop_weigeren, self.knop_dempen, self.knop_delen, self.knop_toevoegen,
+		          self.knop_mic, self.knop_ophangen):
+			rij.Add(k, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 8)
+		hoofd.Add(lb1)
+		hoofd.Add(self.statusveld, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 14)
+		hoofd.Add(lb2)
+		hoofd.Add(self.lijst, 0, wx.EXPAND | wx.ALL, 14)
+		hoofd.Add(rij, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 		self.SetSizer(hoofd)
 		self.Bind(wx.EVT_CLOSE, lambda e: self.ophangen())
 		self.SetEscapeId(wx.ID_NONE)
@@ -135,9 +158,14 @@ class GroepsgesprekVenster(GesprekVenster):
 		self.knop_dempen.Show(self.status == "actief")
 		self.knop_delen.Show(self.status == "actief")
 		self.knop_mic.Show(self.status == "actief" and len(self._mics) > 1)
-		self.knop_delen.SetLabel(_("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"))
+		self.knop_toevoegen.Show(self.status == "actief")
+		wg = self.wg
+		self._zet_knop(self.knop_delen, _("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"),
+		               wx.Colour(130, 80, 220) if self.deler else wx.Colour(70, 70, 78))
+		self._zet_knop(self.knop_dempen, _("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"),
+		               wx.Colour(220, 40, 50) if self.gedempt else wx.Colour(70, 70, 78),
+		               wg.sym_mic_uit if self.gedempt else wg.sym_microfoon)
 		self.knop_ophangen.Show(self.status in ("verbinden", "actief"))
-		self.knop_dempen.SetLabel(_("Microfoon &aanzetten") if self.gedempt else _("Microfoon &dempen"))
 		self.Layout()
 		self.GetSizer().Fit(self)
 

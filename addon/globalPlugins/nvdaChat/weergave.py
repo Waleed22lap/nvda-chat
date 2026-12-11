@@ -154,7 +154,7 @@ def teken_led(gc, w, h, rand=8, t=None, kleur=None):
 
 
 _FONTS = {}
-GEKOZEN = "gekozen"  # wordt bij het starten vertaald
+GEKOZEN = "geselecteerd"  # wordt bij het starten vertaald
 
 
 def lettertype(grootte=10, vet=False, schuin=False):

@@ -83,6 +83,7 @@ class GesprekVenster(wx.Dialog):
 		self.knop_dempen = knop(_("Microfoon &dempen"), self.bij_dempen, GRIJS, wg.sym_microfoon)
 		self.knop_delen = knop(_("&Geluid van je computer delen"), self.bij_delen, GRIJS, wg.sym_luidspreker)
 		self.knop_scherm = knop(_("&Scherm delen"), self.bij_scherm, BLAUW, wg.sym_scherm)
+		self.knop_toevoegen = knop(_("&Persoon toevoegen aan het gesprek..."), lambda e: self.bij_toevoegen(), BLAUW, wg.sym_persoon_plus)
 		self.knop_mic = knop(_("Microfoon &kiezen..."), self.bij_mic_kiezen, GRIJS, wg.sym_tandwiel, 44)
 		self._mics = []
 		self._apparaat_sleutel = None
@@ -90,7 +91,7 @@ class GesprekVenster(wx.Dialog):
 		self.knop_ophangen = knop(_("Op&hangen"), lambda e: self.ophangen(), ROOD, wg.sym_ophangen, 64)
 		rij = wx.BoxSizer(wx.HORIZONTAL)
 		for k in (self.knop_opnemen, self.knop_weigeren, self.knop_dempen, self.knop_delen, self.knop_scherm,
-		          self.knop_mic, self.knop_ophangen):
+		          self.knop_toevoegen, self.knop_mic, self.knop_ophangen):
 			rij.Add(k, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 8)
 		hoofd.Add(lb)
 		hoofd.Add(self.statusveld, 0, wx.EXPAND | wx.ALL, 14)
@@ -145,6 +146,7 @@ class GesprekVenster(wx.Dialog):
 		self.knop_delen.Show(self.status == "actief")
 		self.knop_mic.Show(self.status == "actief" and len(self._mics) > 1)
 		self.knop_scherm.Show(self.status == "actief")
+		self.knop_toevoegen.Show(self.status == "actief")
 		wg = self.wg
 		self._zet_knop(self.knop_delen, _("Stoppen met &geluid delen") if self.deler else _("&Geluid van je computer delen"),
 		               wx.Colour(130, 80, 220) if self.deler else wx.Colour(70, 70, 78))
@@ -597,6 +599,50 @@ class GesprekVenster(wx.Dialog):
 		self.wg.zet_naam(knop, label)
 		knop.SetToolTip(label.replace("&", ""))
 		self.wg.zet_bol(knop, kleur=kleur, symbool=symbool)
+
+	# ---- iemand toevoegen aan het gesprek ----
+	def bij_toevoegen(self):
+		if self.status != "actief" or self.klaar:
+			return
+		p = self.plugin
+		mij = (self.verbinding.naam or "").lower() if self.verbinding else ""
+		al = {self.ander.lower()} | {d.lower() for d in getattr(self, "deelnemers", [])} | {mij}
+		kandidaten = []
+		for i in p.chat_overzicht():
+			s = i["sleutel"]
+			if s.startswith("groep:") or s in ("*", "apparaten") or s in al or s in p.geblokkeerd:
+				continue
+			kandidaten.append((s not in p.online, i["naam"].lower(), s, i["naam"]))
+		kandidaten.sort()
+		if not kandidaten:
+			ui.message(_("Er is niemand om toe te voegen. Voeg eerst iemand toe aan je contacten."))
+			return
+		keuzes = ["%s, %s" % (naam, _("online") if not offline else _("offline")) for offline, _k, _s, naam in kandidaten]
+		dlg = wx.SingleChoiceDialog(self, _("Wie wil je toevoegen aan het gesprek?"), _("Persoon toevoegen"), keuzes)
+		try:
+			if dlg.ShowModal() != wx.ID_OK:
+				return
+			_o, _k, sleutel, naam = kandidaten[dlg.GetSelection()]
+		finally:
+			dlg.Destroy()
+		echte = p.weergavenaam(sleutel)
+		v = self.verbinding
+		groep = getattr(self, "groep_id", None)
+		gid = self.gesprek_id
+
+		def werk():
+			try:
+				if groep:
+					v.gesprek_toevoegen(echte, groep=groep)
+				else:
+					v.gesprek_toevoegen(echte, gesprek_id=gid)
+				wx.CallAfter(ui.message, _("%s wordt gebeld en kan meedoen aan het gesprek") % naam)
+			except ServerFout as e:
+				wx.CallAfter(ui.message, e.melding)
+			except Exception:
+				wx.CallAfter(ui.message, _("Geen verbinding met de server"))
+
+		threading.Thread(target=werk, daemon=True).start()
 
 	# ---- scherm delen ----
 	def bij_scherm(self, event):

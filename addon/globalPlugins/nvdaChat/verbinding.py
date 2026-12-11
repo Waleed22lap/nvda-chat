@@ -258,6 +258,14 @@ class Verbinding:
 	def audio_url(self, gesprek_id):
 		return "%s/audio?token=%s&gesprek=%s" % (self.server, quote(self.token or ""), quote(gesprek_id))
 
+	def gesprek_toevoegen(self, naam, gesprek_id=None, groep=None):
+		data = {"naam": naam}
+		if groep:
+			data["groep"] = groep
+		else:
+			data["gesprek_id"] = gesprek_id
+		return self._verzoek("/gesprek_toevoegen", data)
+
 	# ---- scherm delen ----
 	def scherm_sturen(self, gesprek_id, jpg):
 		"""Stuur een beeld van je scherm (jpg). Leeg = stoppen met delen."""

@@ -256,7 +256,7 @@ class ChatVenster(wx.Dialog):
 		self.opname_chat = None
 		self.antwoord_op = None  # bericht waarop je antwoordt
 		from . import iconen, weergave as wg
-		wg.GEKOZEN = _("gekozen")
+		wg.GEKOZEN = _("geselecteerd")
 		self.iconen = iconen
 		self.wg = wg
 		self._chat_items = []
@@ -3952,6 +3952,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.ververs_overzicht()
 		elif soort == "bericht_gewijzigd":
 			self._bericht_gewijzigd(e)
+		elif soort == "naar_groep":
+			self.naar_groepsgesprek(e.get("groep", ""), e.get("groep_naam", ""), e.get("gesprek_id"))
 		elif soort == "groepsoproep":
 			self.inkomend_groepsgesprek(e.get("groep", ""), e.get("groep_naam") or self.weergavenaam("groep:" + e.get("groep", "")), e.get("van", ""))
 		elif soort == "groepsgesprek":
@@ -4121,6 +4123,22 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.gesprek.start()
 		if self.venster:
 			self.venster.werk_gesprekknop_bij()
+
+	def naar_groepsgesprek(self, gid, naam, oud_id):
+		"""Iemand is aan je gesprek toegevoegd: het gesprek gaat verder als groepsgesprek."""
+		if not gid:
+			return
+		self.groepen.setdefault(gid, {"id": gid, "naam": naam, "leden": [], "eigenaar": ""})
+		g = self.gesprek
+		if g and not isinstance(g, GroepsgesprekVenster) and getattr(g, "gesprek_id", None) == oud_id and not g.klaar:
+			g.eindig(_("Er komt iemand bij. Het gesprek gaat verder als groepsgesprek"), soort="gesprek")
+		self.ververs_overzicht()
+		wx.CallLater(400, self._doe_mee_groep, gid)
+
+	def _doe_mee_groep(self, gid):
+		if self.gesprek:
+			return
+		self.groepsgesprek(gid)
 
 	def inkomend_groepsgesprek(self, gid, groep_naam, van):
 		if self.gesprek or conf()["nietStoren"] or gid in conf()["gedempteGroepen"]:
